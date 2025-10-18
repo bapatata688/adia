@@ -1,12 +1,14 @@
 /**
  * ============================================
- * RUTAS - PEDIDOS
+ * RUTAS - PEDIDOS (CON AUTENTICACIÓN)
  * ============================================
  * Manejo de pedidos diarios con cálculo automático de totales
+ * ACTUALIZADO: Filtrado por user_id (multi-tenancy)
  */
 const express = require('express');
 const router = express.Router();
 const db = require('../config/database');
+const { logAudit } = require('../middleware/auth');
 
 // ============================================
 // FUNCIÓN HELPER: Calcular total de línea
@@ -25,6 +27,7 @@ function calculateLineTotal(quantity, unitPrice, isSmall) {
 // ============================================
 router.get('/', async (req, res, next) => {
   try {
+    const userId = req.user.id; // Usuario autenticado
     const { date } = req.query;
     const businessDay = date || new Date().toISOString().split('T')[0];
 
@@ -37,9 +40,9 @@ router.get('/', async (req, res, next) => {
         total,
         created_at
       FROM orders
-      WHERE business_day = $1
+      WHERE business_day = $1 AND user_id = $2
       ORDER BY created_at DESC`,
-      [businessDay]
+      [businessDay, userId]
     );
 
     const ordersWithItems = await Promise.all(
@@ -57,9 +60,9 @@ router.get('/', async (req, res, next) => {
             p.is_small
           FROM order_items oi
           JOIN products p ON p.id = oi.product_id
-          WHERE oi.order_id = $1
+          WHERE oi.order_id = $1 AND p.user_id = $2
           ORDER BY oi.id`,
-          [order.id]
+          [order.id, userId]
         );
 
         return {
@@ -86,6 +89,7 @@ router.get('/', async (req, res, next) => {
 router.get('/:id', async (req, res, next) => {
   try {
     const { id } = req.params;
+    const userId = req.user.id;
 
     const orderResult = await db.query(
       `SELECT 
@@ -96,8 +100,8 @@ router.get('/:id', async (req, res, next) => {
         total,
         created_at
       FROM orders
-      WHERE id = $1`,
-      [id]
+      WHERE id = $1 AND user_id = $2`,
+      [id, userId]
     );
 
     if (orderResult.rows.length === 0) {
@@ -120,9 +124,9 @@ router.get('/:id', async (req, res, next) => {
         p.is_small
       FROM order_items oi
       JOIN products p ON p.id = oi.product_id
-      WHERE oi.order_id = $1
+      WHERE oi.order_id = $1 AND p.user_id = $2
       ORDER BY oi.id`,
-      [id]
+      [id, userId]
     );
 
     const order = {
@@ -142,10 +146,11 @@ router.get('/:id', async (req, res, next) => {
 // ============================================
 // POST /api/orders - Crear nuevo pedido
 // ============================================
-router.post('/', async (req, res, next) => {
+router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
   const client = await db.pool.connect();
 
   try {
+    const userId = req.user.id;
     const { business_day, is_delivery, delivery_cost, items } = req.body;
 
     if (!business_day) {
@@ -176,16 +181,17 @@ router.post('/', async (req, res, next) => {
         });
       }
 
+      // Verificar que el producto pertenece al usuario
       const productResult = await client.query(
-        'SELECT price, is_small FROM products WHERE id = $1',
-        [item.product_id]
+        'SELECT price, is_small FROM products WHERE id = $1 AND user_id = $2',
+        [item.product_id, userId]
       );
 
       if (productResult.rows.length === 0) {
         await client.query('ROLLBACK');
         return res.status(404).json({
           success: false,
-          message: `Producto con ID ${item.product_id} no encontrado`
+          message: `Producto con ID ${item.product_id} no encontrado o no autorizado`
         });
       }
 
@@ -204,11 +210,12 @@ router.post('/', async (req, res, next) => {
     const finalDeliveryCost = is_delivery ? (delivery_cost || 0) : 0;
     orderTotal += finalDeliveryCost;
 
+    // Crear orden con user_id
     const orderResult = await client.query(
-      `INSERT INTO orders (business_day, is_delivery, delivery_cost, total)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO orders (user_id, business_day, is_delivery, delivery_cost, total)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
-      [business_day, is_delivery || false, finalDeliveryCost, orderTotal]
+      [userId, business_day, is_delivery || false, finalDeliveryCost, orderTotal]
     );
 
     const order = orderResult.rows[0];
@@ -263,14 +270,20 @@ router.post('/', async (req, res, next) => {
 // ============================================
 // PUT /api/orders/:id - Actualizar pedido
 // ============================================
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
   const client = await db.pool.connect();
 
   try {
     const { id } = req.params;
+    const userId = req.user.id;
     const { business_day, is_delivery, delivery_cost, items } = req.body;
 
-    const orderCheck = await client.query('SELECT id FROM orders WHERE id = $1', [id]);
+    // Verificar que el pedido pertenece al usuario
+    const orderCheck = await client.query(
+      'SELECT id FROM orders WHERE id = $1 AND user_id = $2',
+      [id, userId]
+    );
+
     if (orderCheck.rows.length === 0) {
       return res.status(404).json({
         success: false,
@@ -301,16 +314,17 @@ router.put('/:id', async (req, res, next) => {
         });
       }
 
+      // Verificar ownership del producto
       const productResult = await client.query(
-        'SELECT price, is_small FROM products WHERE id = $1',
-        [item.product_id]
+        'SELECT price, is_small FROM products WHERE id = $1 AND user_id = $2',
+        [item.product_id, userId]
       );
 
       if (productResult.rows.length === 0) {
         await client.query('ROLLBACK');
         return res.status(404).json({
           success: false,
-          message: `Producto con ID ${item.product_id} no encontrado`
+          message: `Producto con ID ${item.product_id} no encontrado o no autorizado`
         });
       }
 
@@ -332,9 +346,9 @@ router.put('/:id', async (req, res, next) => {
     const orderResult = await client.query(
       `UPDATE orders 
        SET business_day = $1, is_delivery = $2, delivery_cost = $3, total = $4
-       WHERE id = $5
+       WHERE id = $5 AND user_id = $6
        RETURNING *`,
-      [business_day, is_delivery || false, finalDeliveryCost, orderTotal, id]
+      [business_day, is_delivery || false, finalDeliveryCost, orderTotal, id, userId]
     );
 
     for (const item of processedItems) {
@@ -384,13 +398,15 @@ router.put('/:id', async (req, res, next) => {
 // ============================================
 // DELETE /api/orders/:id - Eliminar pedido
 // ============================================
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', logAudit('DELETE_ORDER'), async (req, res, next) => {
   try {
     const { id } = req.params;
+    const userId = req.user.id;
 
+    // Verificar ownership antes de eliminar
     const result = await db.query(
-      'DELETE FROM orders WHERE id = $1 RETURNING id',
-      [id]
+      'DELETE FROM orders WHERE id = $1 AND user_id = $2 RETURNING id',
+      [id, userId]
     );
 
     if (result.rows.length === 0) {

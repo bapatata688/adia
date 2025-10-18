@@ -1,36 +1,37 @@
 /**
  * ============================================
- * RUTAS - DÍAS ABIERTOS/CERRADOS
+ * RUTAS - DÍAS ABIERTOS/CERRADOS (CON AUTENTICACIÓN)
  * ============================================
  * Control de días de operación del negocio
- * - Listar días abiertos/cerrados
- * - Marcar día como abierto o cerrado
+ * ACTUALIZADO: Filtrado por user_id (multi-tenancy)
  */
 
 const express = require('express');
 const router = express.Router();
 const db = require('../config/database');
+const { logAudit } = require('../middleware/auth');
 
 // ============================================
 // GET /api/open-days - Listar días
 // ============================================
 router.get('/', async (req, res, next) => {
   try {
+    const userId = req.user.id; // Usuario autenticado
     const { start_date, end_date } = req.query;
 
-    let query = 'SELECT * FROM open_days';
-    let params = [];
+    let query = 'SELECT * FROM open_days WHERE user_id = $1';
+    let params = [userId];
 
     // Filtrar por rango de fechas si se proporciona
     if (start_date && end_date) {
-      query += ' WHERE date BETWEEN $1 AND $2';
-      params = [start_date, end_date];
+      query += ' AND date BETWEEN $2 AND $3';
+      params.push(start_date, end_date);
     } else if (start_date) {
-      query += ' WHERE date >= $1';
-      params = [start_date];
+      query += ' AND date >= $2';
+      params.push(start_date);
     } else if (end_date) {
-      query += ' WHERE date <= $1';
-      params = [end_date];
+      query += ' AND date <= $2';
+      params.push(end_date);
     }
 
     query += ' ORDER BY date DESC';
@@ -53,6 +54,7 @@ router.get('/', async (req, res, next) => {
 router.get('/:date', async (req, res, next) => {
   try {
     const { date } = req.params;
+    const userId = req.user.id;
 
     // Validar formato de fecha
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -63,8 +65,8 @@ router.get('/:date', async (req, res, next) => {
     }
 
     const result = await db.query(
-      'SELECT * FROM open_days WHERE date = $1',
-      [date]
+      'SELECT * FROM open_days WHERE date = $1 AND user_id = $2',
+      [date, userId]
     );
 
     if (result.rows.length === 0) {
@@ -91,10 +93,11 @@ router.get('/:date', async (req, res, next) => {
 // ============================================
 // PUT /api/open-days/:date - Marcar día como abierto/cerrado
 // ============================================
-router.put('/:date', async (req, res, next) => {
+router.put('/:date', logAudit('UPDATE_OPEN_DAY'), async (req, res, next) => {
   try {
     const { date } = req.params;
     const { is_open } = req.body;
+    const userId = req.user.id;
 
     // Validar formato de fecha
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -112,14 +115,14 @@ router.put('/:date', async (req, res, next) => {
       });
     }
 
-    // Upsert: insertar o actualizar
+    // Upsert: insertar o actualizar (con constraint en user_id + date)
     const result = await db.query(
-      `INSERT INTO open_days (date, is_open)
-       VALUES ($1, $2)
-       ON CONFLICT (date) 
+      `INSERT INTO open_days (date, is_open, user_id)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, date) 
        DO UPDATE SET is_open = $2
        RETURNING *`,
-      [date, is_open]
+      [date, is_open, userId]
     );
 
     res.json({
@@ -135,9 +138,10 @@ router.put('/:date', async (req, res, next) => {
 // ============================================
 // POST /api/open-days - Marcar múltiples días
 // ============================================
-router.post('/', async (req, res, next) => {
+router.post('/', logAudit('CREATE_OPEN_DAYS'), async (req, res, next) => {
   try {
     const { dates } = req.body;
+    const userId = req.user.id;
 
     if (!Array.isArray(dates) || dates.length === 0) {
       return res.status(400).json({
@@ -154,12 +158,12 @@ router.post('/', async (req, res, next) => {
       }
 
       const result = await db.query(
-        `INSERT INTO open_days (date, is_open)
-         VALUES ($1, $2)
-         ON CONFLICT (date) 
+        `INSERT INTO open_days (date, is_open, user_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, date) 
          DO UPDATE SET is_open = $2
          RETURNING *`,
-        [date, is_open]
+        [date, is_open, userId]
       );
 
       results.push(result.rows[0]);
@@ -178,9 +182,10 @@ router.post('/', async (req, res, next) => {
 // ============================================
 // DELETE /api/open-days/:date - Eliminar registro de día
 // ============================================
-router.delete('/:date', async (req, res, next) => {
+router.delete('/:date', logAudit('DELETE_OPEN_DAY'), async (req, res, next) => {
   try {
     const { date } = req.params;
+    const userId = req.user.id;
 
     // Validar formato
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -190,9 +195,10 @@ router.delete('/:date', async (req, res, next) => {
       });
     }
 
+    // Verificar ownership antes de eliminar
     const result = await db.query(
-      'DELETE FROM open_days WHERE date = $1 RETURNING *',
-      [date]
+      'DELETE FROM open_days WHERE date = $1 AND user_id = $2 RETURNING *',
+      [date, userId]
     );
 
     if (result.rows.length === 0) {

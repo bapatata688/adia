@@ -1,8 +1,9 @@
 /**
  * ============================================
- * RUTAS - REPORTES
+ * RUTAS - REPORTES (CON AUTENTICACIÓN)
  * ============================================
  * Generación de reportes diarios y exportación a CSV
+ * ACTUALIZADO: Filtrado por user_id (multi-tenancy)
  */
 
 const express = require('express');
@@ -15,6 +16,7 @@ const db = require('../config/database');
 router.get('/daily/:date', async (req, res, next) => {
   try {
     const { date } = req.params;
+    const userId = req.user.id; // Usuario autenticado
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return res.status(400).json({
@@ -23,6 +25,7 @@ router.get('/daily/:date', async (req, res, next) => {
       });
     }
 
+    // Totales del día - FILTRADO POR USER_ID
     const totalsResult = await db.query(
       `SELECT 
         COUNT(*) as total_orders,
@@ -30,12 +33,13 @@ router.get('/daily/:date', async (req, res, next) => {
         COALESCE(SUM(delivery_cost), 0) as total_delivery,
         COUNT(CASE WHEN is_delivery THEN 1 END) as delivery_orders
       FROM orders
-      WHERE business_day = $1`,
-      [date]
+      WHERE business_day = $1 AND user_id = $2`,
+      [date, userId]
     );
 
     const totals = totalsResult.rows[0];
 
+    // Resumen por producto - FILTRADO POR USER_ID
     const productSummary = await db.query(
       `SELECT 
         p.name as product_name,
@@ -47,12 +51,13 @@ router.get('/daily/:date', async (req, res, next) => {
       FROM order_items oi
       JOIN products p ON p.id = oi.product_id
       JOIN orders o ON o.id = oi.order_id
-      WHERE o.business_day = $1
+      WHERE o.business_day = $1 AND o.user_id = $2 AND p.user_id = $2
       GROUP BY p.name, oi.masa, p.is_small
       ORDER BY total_sales DESC`,
-      [date]
+      [date, userId]
     );
 
+    // Top productos - FILTRADO POR USER_ID
     const topProducts = await db.query(
       `SELECT 
         p.name as product_name,
@@ -61,11 +66,11 @@ router.get('/daily/:date', async (req, res, next) => {
       FROM order_items oi
       JOIN products p ON p.id = oi.product_id
       JOIN orders o ON o.id = oi.order_id
-      WHERE o.business_day = $1
+      WHERE o.business_day = $1 AND o.user_id = $2 AND p.user_id = $2
       GROUP BY p.name
       ORDER BY total_quantity DESC
       LIMIT 5`,
-      [date]
+      [date, userId]
     );
 
     res.json({
@@ -104,6 +109,7 @@ router.get('/daily/:date', async (req, res, next) => {
 router.get('/daily/:date/export', async (req, res, next) => {
   try {
     const { date } = req.params;
+    const userId = req.user.id;
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return res.status(400).json({
@@ -112,6 +118,7 @@ router.get('/daily/:date/export', async (req, res, next) => {
       });
     }
 
+    // Obtener datos del día - FILTRADO POR USER_ID
     const result = await db.query(
       `SELECT 
         o.id as order_id,
@@ -128,9 +135,9 @@ router.get('/daily/:date/export', async (req, res, next) => {
       FROM orders o
       JOIN order_items oi ON oi.order_id = o.id
       JOIN products p ON p.id = oi.product_id
-      WHERE o.business_day = $1
+      WHERE o.business_day = $1 AND o.user_id = $2 AND p.user_id = $2
       ORDER BY o.id, oi.id`,
-      [date]
+      [date, userId]
     );
 
     if (result.rows.length === 0) {
@@ -201,32 +208,35 @@ router.get('/daily/:date/export', async (req, res, next) => {
 // ============================================
 router.get('/summary', async (req, res, next) => {
   try {
+    const userId = req.user.id;
     const { start_date, end_date } = req.query;
 
     const endDate = end_date || new Date().toISOString().split('T')[0];
     const startDate = start_date ||
       new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
+    // Ventas diarias - FILTRADO POR USER_ID
     const dailySales = await db.query(
       `SELECT 
         business_day,
         COUNT(*) as orders,
         SUM(total) as sales
       FROM orders
-      WHERE business_day BETWEEN $1 AND $2
+      WHERE business_day BETWEEN $1 AND $2 AND user_id = $3
       GROUP BY business_day
       ORDER BY business_day DESC`,
-      [startDate, endDate]
+      [startDate, endDate, userId]
     );
 
+    // Totales del periodo - FILTRADO POR USER_ID
     const periodTotals = await db.query(
       `SELECT 
         COUNT(*) as total_orders,
         SUM(total) as total_sales,
         AVG(total) as avg_order_value
       FROM orders
-      WHERE business_day BETWEEN $1 AND $2`,
-      [startDate, endDate]
+      WHERE business_day BETWEEN $1 AND $2 AND user_id = $3`,
+      [startDate, endDate, userId]
     );
 
     res.json({

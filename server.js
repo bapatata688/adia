@@ -8,6 +8,7 @@
  * - Cálculo automático de totales y promociones
  * - Reportes y exportación a CSV
  * - Control de días abiertos/cerrados
+ * - NUEVO: Sistema de autenticación JWT
  */
 
 const express = require('express');
@@ -16,8 +17,10 @@ const helmet = require('helmet');
 require('dotenv').config();
 
 const db = require('./config/database');
+const { requireAuth } = require('./middleware/auth');
 
 // Importar rutas
+const authRoutes = require('./routes/auth');
 const productsRoutes = require('./routes/products');
 const ordersRoutes = require('./routes/orders');
 const reportsRoutes = require('./routes/reports');
@@ -44,6 +47,7 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
+
 // Parser de JSON
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -58,31 +62,37 @@ app.use((req, res, next) => {
 // RUTAS API
 // ============================================
 
-// Health check
+// Health check (pública)
 app.get('/health', (req, res) => {
   res.json({
     status: 'OK',
     timestamp: new Date().toISOString(),
-    service: 'Pupuseria Sales API'
+    service: 'Pupuseria Sales API',
+    version: '2.0.0'
   });
 });
 
-// Rutas principales
-app.use('/api/products', productsRoutes);
-app.use('/api/orders', ordersRoutes);
-app.use('/api/reports', reportsRoutes);
-app.use('/api/open-days', openDaysRoutes);
+// Rutas de autenticación (públicas)
+app.use('/api/auth', authRoutes);
+
+// Rutas protegidas (requieren autenticación)
+app.use('/api/products', requireAuth, productsRoutes);
+app.use('/api/orders', requireAuth, ordersRoutes);
+app.use('/api/reports', requireAuth, reportsRoutes);
+app.use('/api/open-days', requireAuth, openDaysRoutes);
 
 // Ruta raíz
 app.get('/', (req, res) => {
   res.json({
     message: 'API Sistema de Ventas - Pupusería',
-    version: '1.0.0',
+    version: '2.0.0',
+    features: ['Autenticación JWT', 'Multi-tenant', 'Audit Log'],
     endpoints: {
-      products: '/api/products',
-      orders: '/api/orders',
-      reports: '/api/reports',
-      openDays: '/api/open-days',
+      auth: '/api/auth',
+      products: '/api/products (protegido)',
+      orders: '/api/orders (protegido)',
+      reports: '/api/reports (protegido)',
+      openDays: '/api/open-days (protegido)',
       health: '/health'
     }
   });
@@ -131,16 +141,20 @@ app.use((err, req, res, next) => {
 // Verificar conexión a base de datos antes de iniciar
 db.query('SELECT NOW()')
   .then(() => {
-    console.log('✅ Conexión a base de datos establecida');
+    console.log('Conexión a base de datos establecida');
 
     app.listen(PORT, () => {
-      console.log('🚀 Servidor corriendo en puerto:', PORT);
-      console.log('📊 Ambiente:', process.env.NODE_ENV || 'development');
-      console.log('🌐 API disponible en: http://localhost:' + PORT);
+      console.log('Servidor corriendo en puerto:', PORT);
+      console.log('Ambiente:', process.env.NODE_ENV || 'development');
+      console.log('API disponible en: http://localhost:' + PORT);
+      console.log('');
+      console.log('IMPORTANTE: Asegúrate de configurar las siguientes variables de entorno:');
+      console.log('- JWT_SECRET: Secreto para firmar tokens JWT');
+      console.log('- DATABASE_URL: URL de conexión a PostgreSQL');
     });
   })
   .catch(err => {
-    console.error('❌ Error conectando a base de datos:', err);
+    console.error('Error conectando a base de datos:', err);
     process.exit(1);
   });
 
