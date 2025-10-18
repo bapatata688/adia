@@ -32,6 +32,7 @@ router.get('/', async (req, res, next) => {
     const businessDay = date || new Date().toISOString().split('T')[0];
 
     console.log(`📦 Obteniendo órdenes para user_id=${userId}, fecha=${businessDay}`);
+
     const ordersResult = await db.query(
       `SELECT 
         id,
@@ -46,34 +47,37 @@ router.get('/', async (req, res, next) => {
       [businessDay, userId]
     );
 
-    const ordersWithItems = await Promise.all(
-      ordersResult.rows.map(async (order) => {
-        const itemsResult = await db.query(
-          `SELECT 
-            oi.id,
-            oi.order_id,
-            oi.product_id,
-            p.name as product_name,
-            oi.masa,
-            oi.quantity,
-            oi.unit_price,
-            oi.line_total,
-            p.is_small
-          FROM order_items oi
-          JOIN products p ON p.id = oi.product_id
-          WHERE oi.order_id = $1 AND p.user_id = $2
-          ORDER BY oi.id`,
-          [order.id, userId]
-        );
+    // 💡 Define antes de usarla
+    let ordersWithItems = [];
 
-        return {
-          ...order,
-          items: itemsResult.rows
-        };
-      })
-    );
+    if (ordersResult.rows.length > 0) {
+      ordersWithItems = await Promise.all(
+        ordersResult.rows.map(async (order) => {
+          const itemsResult = await db.query(
+            `SELECT 
+              oi.id,
+              oi.order_id,
+              oi.product_id,
+              p.name as product_name,
+              oi.masa,
+              oi.quantity,
+              oi.unit_price,
+              oi.line_total,
+              p.is_small
+            FROM order_items oi
+            JOIN products p ON p.id = oi.product_id
+            WHERE oi.order_id = $1 AND p.user_id = $2
+            ORDER BY oi.id`,
+            [order.id, userId]
+          );
+
+          return { ...order, items: itemsResult.rows };
+        })
+      );
+    }
 
     console.log(`✅ ${ordersWithItems.length} órdenes encontradas`);
+
     res.json({
       success: true,
       data: ordersWithItems,
@@ -81,6 +85,7 @@ router.get('/', async (req, res, next) => {
       date: businessDay
     });
   } catch (error) {
+    console.error('❌ Error en /orders:', error);
     next(error);
   }
 });
