@@ -31,6 +31,7 @@ router.get('/', async (req, res, next) => {
     const { date } = req.query;
     const businessDay = date || new Date().toISOString().split('T')[0];
 
+    console.log(`📦 Obteniendo órdenes para user_id=${userId}, fecha=${businessDay}`);
     const ordersResult = await db.query(
       `SELECT 
         id,
@@ -65,6 +66,7 @@ router.get('/', async (req, res, next) => {
           [order.id, userId]
         );
 
+        console.log(`✅ ${ordersWithItems.length} órdenes encontradas`);
         return {
           ...order,
           items: itemsResult.rows

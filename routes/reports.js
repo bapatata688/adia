@@ -18,6 +18,7 @@ router.get('/daily/:date', async (req, res, next) => {
     const { date } = req.params;
     const userId = req.user.id; // Usuario autenticado
 
+    console.log(`📊 Generando reporte para fecha: ${date}, user_id=${userId}`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return res.status(400).json({
         success: false,
@@ -73,6 +74,7 @@ router.get('/daily/:date', async (req, res, next) => {
       [date, userId]
     );
 
+    console.log(`✅ Reporte generado: ${totals.total_orders} órdenes, $${totals.total_sales}`);
     res.json({
       success: true,
       data: {
@@ -140,6 +142,7 @@ router.get('/daily/:date/export', async (req, res, next) => {
       [date, userId]
     );
 
+    console.log(`📥 Exportando CSV: ${result.rows.length} registros`);
     if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,

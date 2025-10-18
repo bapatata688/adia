@@ -19,6 +19,7 @@ router.get('/', async (req, res, next) => {
     const userId = req.user.id; // Usuario autenticado
     const { start_date, end_date } = req.query;
 
+    console.log(`📅 Obteniendo días abiertos para user_id=${userId}`);
     let query = 'SELECT * FROM open_days WHERE user_id = $1';
     let params = [userId];
 
