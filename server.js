@@ -37,17 +37,31 @@ const PORT = process.env.PORT || 5000;
 app.use(helmet());
 
 // CORS - permitir peticiones desde el frontend
-app.use(cors({
-  origin: [
-    process.env.FRONTEND_URL || '*',
-    'http://localhost:3000',
-    'http://localhost:5173',
-    'https://pupuseria.onrender.com',
-    'https://adminia-frontend.vercel.app/'
-  ],
-  methods: ['GET', 'POST', 'PUT', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization']
-}));
+const allowedOrigins = [
+  process.env.FRONTEND_URL,
+  "http://localhost:3000",
+  "http://localhost:5173",
+  "https://pupuseria.onrender.com",
+  "https://adminia-frontend.vercel.app"
+];
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Permitir herramientas sin origin como Postman
+      if (!origin) return callback(null, true);
+
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      } else {
+        return callback(new Error("Not allowed by CORS"));
+      }
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+);
 
 // Parser de JSON
 app.use(express.json());
