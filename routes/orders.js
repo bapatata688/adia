@@ -66,7 +66,6 @@ router.get('/', async (req, res, next) => {
           [order.id, userId]
         );
 
-        console.log(`✅ ${ordersWithItems.length} órdenes encontradas`);
         return {
           ...order,
           items: itemsResult.rows
@@ -74,6 +73,7 @@ router.get('/', async (req, res, next) => {
       })
     );
 
+    console.log(`✅ ${ordersWithItems.length} órdenes encontradas`);
     res.json({
       success: true,
       data: ordersWithItems,
