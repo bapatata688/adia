@@ -42,7 +42,8 @@ app.use(cors({
     process.env.FRONTEND_URL || '*',
     'http://localhost:3000',
     'http://localhost:5173',
-    'https://pupuseria.onrender.com'
+    'https://pupuseria.onrender.com',
+    'https://adminia-frontend.vercel.app/'
   ],
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization']
