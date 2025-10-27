@@ -20,7 +20,8 @@ import {
   Calendar,
   TrendingUp,
   AlertCircle,
-  Sparkles
+  Sparkles,
+  ChartSpline
 } from 'lucide-react';
 
 function Dashboard({ onNavigate, selectedDate }) {
@@ -239,9 +240,9 @@ function Dashboard({ onNavigate, selectedDate }) {
         </button>
         <button
           onClick={() => onNavigate('charts')}
-          className="bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-white font-semibold py-3 md:py-4 px-3 md:px-6 rounded-xl shadow-lg transition-all duration-300 transform hover:scale-105 hover:shadow-xl flex flex-col items-center justify-center space-y-1"
+          className="bg-gradient-to-r from-teal-500 to-cyan-500 hover:from-teal-600 hover:to-cyan-600 text-white font-semibold py-3 md:py-4 px-3 md:px-6 rounded-xl shadow-lg transition-all duration-300 transform hover:scale-105 hover:shadow-xl flex flex-col items-center justify-center space-y-1"
         >
-          <BarChart3 className="w-5 h-5 md:w-6 md:h-6" />
+          <ChartSpline className="w-5 h-5 md:w-6 md:h-6" />
           <span className="text-xs md:text-sm">Gráficos Mensuales</span>
         </button>
 

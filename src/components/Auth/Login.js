@@ -26,7 +26,7 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
-  Heart,
+  Handshake,
   Store
 } from 'lucide-react';
 import { login, register, forgotPassword, resetPassword, loginWithRemember } from '../../services/auth';
@@ -308,10 +308,10 @@ const Login = ({ onLoginSuccess }) => {
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-cyan-50 flex items-center justify-center p-4">
       {/* Floating hearts decoration */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <Heart className="absolute top-10 left-10 text-pink-200 w-6 h-6 animate-float" style={{ animationDelay: '0s' }} />
-        <Heart className="absolute top-20 right-20 text-pink-300 w-8 h-8 animate-float" style={{ animationDelay: '2s' }} />
-        <Heart className="absolute bottom-20 left-1/4 text-pink-200 w-5 h-5 animate-float" style={{ animationDelay: '4s' }} />
-        <Heart className="absolute bottom-32 right-1/3 text-pink-300 w-7 h-7 animate-float" style={{ animationDelay: '1s' }} />
+        <Handshake className="absolute top-10 left-10 text-pink-200 w-6 h-6 animate-float" style={{ animationDelay: '0s' }} />
+        <Handshake className="absolute top-20 right-20 text-pink-300 w-8 h-8 animate-float" style={{ animationDelay: '2s' }} />
+        <Handshake className="absolute bottom-20 left-1/4 text-pink-200 w-5 h-5 animate-float" style={{ animationDelay: '4s' }} />
+        <Handshake className="absolute bottom-32 right-1/3 text-pink-300 w-7 h-7 animate-float" style={{ animationDelay: '1s' }} />
       </div>
 
       <div className="w-full max-w-md relative z-10">
@@ -321,7 +321,7 @@ const Login = ({ onLoginSuccess }) => {
             <Store className="w-10 h-10 text-white" />
           </div>
           <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-cyan-600 bg-clip-text text-transparent">
-            Negocios de mi linda
+            Adia
           </h1>
           <p className="text-gray-600 mt-2">
             {mode === 'login' && 'Inicia sesión para continuar'}
@@ -794,7 +794,7 @@ const Login = ({ onLoginSuccess }) => {
 
         {/* Footer */}
         <p className="text-center text-sm text-gray-600 mt-6">
-          Sistema de Ventas para Microempresas
+          Manjar negocios nunca habia sido tan facil
         </p>
       </div>
 
