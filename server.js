@@ -49,7 +49,9 @@ const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:5174',
   'https://pupuseria.onrender.com',
-  'https://adminia-frontend.vercel.app'
+  'https://adminia-frontend.vercel.app',
+  'capacitor://localhost',
+  'http://localhost'
 ].filter(Boolean);
 
 console.log('🌐 Orígenes CORS permitidos:', allowedOrigins);
