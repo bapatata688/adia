@@ -1,8 +1,17 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import App from './App';
 
-test('renders learn react link', () => {
+test('renders ADIA login screen and toggles ES/EN language', async () => {
+  localStorage.clear();
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+
+  const title = await screen.findByText('Adia');
+  expect(title).toBeInTheDocument();
+
+  expect(screen.getByText('Inicia sesión para continuar')).toBeInTheDocument();
+
+  const toggleBtn = screen.getByRole('button', { name: /toggle language/i });
+  fireEvent.click(toggleBtn);
+
+  expect(screen.getByText('Sign in to continue')).toBeInTheDocument();
 });
