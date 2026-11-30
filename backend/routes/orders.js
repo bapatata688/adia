@@ -1,114 +1,214 @@
 /**
  * ============================================
- * RUTAS - PEDIDOS (CON AUTENTICACIÓN)
+ * ORDERS ROUTES (Multi-tenant)
  * ============================================
- * Manejo de pedidos diarios con cálculo automático de totales
- * ACTUALIZADO: Filtrado por user_id (multi-tenancy)
  */
+
 const express = require('express');
 const router = express.Router();
 const db = require('../config/database');
 const { logAudit } = require('../middleware/auth');
 
-// ============================================
-// FUNCIÓN HELPER: Calcular total de línea
-// ============================================
-function calculateLineTotal(quantity, unitPrice, isSmall) {
-  if (isSmall) {
-    const completeGroups = Math.floor(quantity / 3);
-    const remaining = quantity % 3;
-    return parseFloat((completeGroups * 1.00 + remaining * unitPrice).toFixed(2));
-  }
-  return parseFloat((quantity * unitPrice).toFixed(2));
-}
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
-// ============================================
-// GET /api/orders - Listar pedidos por fecha
-// ============================================
+const getElSalvadorDateString = (date = new Date()) => {
+  const tz = process.env.TIMEZONE || 'America/El_Salvador';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(date);
+};
+
+const normalizeDateValue = (val) => {
+  if (!val) return null;
+  if (val instanceof Date) {
+    return val.toISOString().split('T')[0];
+  }
+  const str = String(val);
+  return str.includes('T') ? str.split('T')[0] : str;
+};
+
+/**
+ * Calculates pricing for all items in an order, applying the 3x$1.00 promo
+ * across ALL is_small items combined in the order (e.g. 2 revueltas + 1 queso = $1.00).
+ */
+const calculateOrderItemsPricing = (itemsWithProducts) => {
+  const smallUnits = [];
+
+  const pricedItems = itemsWithProducts.map((item) => {
+    const unitPrice = Number.parseFloat(item.price ?? item.unit_price ?? 0);
+    const quantity = Number(item.quantity);
+    return {
+      ...item,
+      quantity,
+      unit_price: Number(unitPrice.toFixed(2)),
+      line_total: item.is_small ? 0 : Number((quantity * unitPrice).toFixed(2))
+    };
+  });
+
+  pricedItems.forEach((item, idx) => {
+    if (item.is_small) {
+      for (let i = 0; i < item.quantity; i++) {
+        smallUnits.push({ idx, unitPrice: item.unit_price });
+      }
+    }
+  });
+
+  const fullGroups = Math.floor(smallUnits.length / 3);
+  const discountedCount = fullGroups * 3;
+
+  for (let i = 0; i < smallUnits.length; i++) {
+    const { idx, unitPrice } = smallUnits[i];
+    if (i < discountedCount) {
+      const posInTrio = i % 3;
+      const promoUnitCharge = posInTrio === 2 ? 0.34 : 0.33;
+      pricedItems[idx].line_total = Number(
+        (pricedItems[idx].line_total + promoUnitCharge).toFixed(2)
+      );
+    } else {
+      pricedItems[idx].line_total = Number(
+        (pricedItems[idx].line_total + unitPrice).toFixed(2)
+      );
+    }
+  }
+
+  const subtotal = Number(
+    pricedItems.reduce((sum, item) => sum + item.line_total, 0).toFixed(2)
+  );
+
+  return { items: pricedItems, subtotal };
+};
+
+const parsePositiveIntId = (rawId) => {
+  const parsed = Number(rawId);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    return null;
+  }
+  return parsed;
+};
+
+const validateItemsPayload = (items) => {
+  if (!Array.isArray(items) || items.length === 0) {
+    return 'Debe incluir al menos un ítem en el pedido';
+  }
+
+  for (const item of items) {
+    const productId = parsePositiveIntId(item?.product_id);
+    if (!productId) {
+      return 'Cada ítem debe tener un product_id válido';
+    }
+    if (
+      typeof item.quantity === 'boolean' ||
+      !Number.isInteger(Number(item.quantity)) ||
+      Number(item.quantity) < 1
+    ) {
+      return 'Cada ítem debe tener una cantidad entera positiva (>= 1)';
+    }
+  }
+
+  return null;
+};
+
+const parseDeliveryCost = (isDelivery, deliveryCost) => {
+  if (deliveryCost !== undefined && deliveryCost !== null && deliveryCost !== '') {
+    if (typeof deliveryCost === 'boolean') {
+      return { error: 'El costo de envío debe ser un número válido no negativo' };
+    }
+    const parsed = Number(deliveryCost);
+    if (Number.isNaN(parsed) || parsed < 0) {
+      return { error: 'El costo de envío no puede ser negativo ni inválido' };
+    }
+    return {
+      value: isDelivery ? Number(parsed.toFixed(2)) : 0
+    };
+  }
+  return { value: 0 };
+};
+
+/**
+ * GET /api/orders - List orders for a business day in a single SQL query (no N+1)
+ */
 router.get('/', async (req, res, next) => {
   try {
-    const userId = req.user.id; // Usuario autenticado
+    const userId = req.user.id;
     const { date } = req.query;
-    const businessDay = date || new Date().toISOString().split('T')[0];
 
-    console.log(`📦 Obteniendo órdenes para user_id=${userId}, fecha=${businessDay}`);
+    if (date !== undefined && !DATE_REGEX.test(date)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+      });
+    }
 
-    const ordersResult = await db.query(
-      `SELECT 
-        id,
-        business_day,
-        is_delivery,
-        delivery_cost,
-        total,
-        created_at
-      FROM orders
-      WHERE business_day = $1 AND user_id = $2
-      ORDER BY created_at DESC`,
+    const businessDay = date || getElSalvadorDateString();
+
+    const result = await db.query(
+      `SELECT
+        o.id,
+        o.business_day,
+        o.is_delivery,
+        o.delivery_cost,
+        o.total,
+        o.created_at,
+        COALESCE(
+          json_agg(
+            json_build_object(
+              'id', oi.id,
+              'order_id', oi.order_id,
+              'product_id', oi.product_id,
+              'product_name', p.name,
+              'masa', oi.masa,
+              'quantity', oi.quantity,
+              'unit_price', oi.unit_price,
+              'line_total', oi.line_total,
+              'is_small', p.is_small
+            )
+            ORDER BY oi.id
+          ) FILTER (WHERE oi.id IS NOT NULL),
+          '[]'::json
+        ) AS items
+      FROM orders o
+      LEFT JOIN order_items oi ON oi.order_id = o.id
+      LEFT JOIN products p ON p.id = oi.product_id
+      WHERE o.business_day = $1 AND o.user_id = $2
+      GROUP BY o.id
+      ORDER BY o.created_at DESC`,
       [businessDay, userId]
     );
 
-    // 💡 Define antes de usarla
-    let ordersWithItems = [];
-
-    if (ordersResult.rows.length > 0) {
-      ordersWithItems = await Promise.all(
-        ordersResult.rows.map(async (order) => {
-          const itemsResult = await db.query(
-            `SELECT 
-              oi.id,
-              oi.order_id,
-              oi.product_id,
-              p.name as product_name,
-              oi.masa,
-              oi.quantity,
-              oi.unit_price,
-              oi.line_total,
-              p.is_small
-            FROM order_items oi
-            JOIN products p ON p.id = oi.product_id
-            WHERE oi.order_id = $1 AND p.user_id = $2
-            ORDER BY oi.id`,
-            [order.id, userId]
-          );
-
-          return { ...order, items: itemsResult.rows };
-        })
-      );
-    }
-
-    console.log(`✅ ${ordersWithItems.length} órdenes encontradas`);
-
     res.json({
       success: true,
-      data: ordersWithItems,
-      count: ordersWithItems.length,
+      data: result.rows,
+      count: result.rows.length,
       date: businessDay
     });
   } catch (error) {
-    console.error('❌ Error en /orders:', error);
     next(error);
   }
 });
 
-// ============================================
-// GET /api/orders/:id - Obtener pedido específico
-// ============================================
+/**
+ * GET /api/orders/:id - Get a single order
+ */
 router.get('/:id', async (req, res, next) => {
   try {
-    const { id } = req.params;
+    const orderId = parsePositiveIntId(req.params.id);
+    if (!orderId) {
+      return res.status(400).json({
+        success: false,
+        message: 'ID de pedido inválido'
+      });
+    }
+
     const userId = req.user.id;
 
     const orderResult = await db.query(
-      `SELECT 
-        id,
-        business_day,
-        is_delivery,
-        delivery_cost,
-        total,
-        created_at
-      FROM orders
-      WHERE id = $1 AND user_id = $2`,
-      [id, userId]
+      `SELECT id, business_day, is_delivery, delivery_cost, total, created_at
+       FROM orders
+       WHERE id = $1 AND user_id = $2`,
+      [orderId, userId]
     );
 
     if (orderResult.rows.length === 0) {
@@ -119,11 +219,11 @@ router.get('/:id', async (req, res, next) => {
     }
 
     const itemsResult = await db.query(
-      `SELECT 
+      `SELECT
         oi.id,
         oi.order_id,
         oi.product_id,
-        p.name as product_name,
+        p.name AS product_name,
         oi.masa,
         oi.quantity,
         oi.unit_price,
@@ -133,287 +233,309 @@ router.get('/:id', async (req, res, next) => {
       JOIN products p ON p.id = oi.product_id
       WHERE oi.order_id = $1 AND p.user_id = $2
       ORDER BY oi.id`,
-      [id, userId]
+      [orderId, userId]
     );
-
-    const order = {
-      ...orderResult.rows[0],
-      items: itemsResult.rows
-    };
 
     res.json({
       success: true,
-      data: order
+      data: {
+        ...orderResult.rows[0],
+        items: itemsResult.rows
+      }
     });
   } catch (error) {
     next(error);
   }
 });
 
-// ============================================
-// POST /api/orders - Crear nuevo pedido
-// ============================================
+/**
+ * POST /api/orders - Create new order
+ */
 router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
-  const client = await db.pool.connect();
+  const client = await db.connect();
 
   try {
     const userId = req.user.id;
     const { business_day, is_delivery, delivery_cost, items } = req.body;
 
-    if (!business_day) {
+    if (business_day !== undefined && !DATE_REGEX.test(business_day)) {
       return res.status(400).json({
         success: false,
-        message: 'La fecha del pedido (business_day) es requerida'
+        message: 'Formato de fecha inválido (usar YYYY-MM-DD)'
       });
     }
 
-    if (!items || !Array.isArray(items) || items.length === 0) {
+    const businessDay = business_day || getElSalvadorDateString();
+
+    const itemsError = validateItemsPayload(items);
+    if (itemsError) {
       return res.status(400).json({
         success: false,
-        message: 'Debe incluir al menos un ítem en el pedido'
+        message: itemsError
+      });
+    }
+
+    const isDelivery = Boolean(is_delivery);
+    const deliveryParsed = parseDeliveryCost(isDelivery, delivery_cost);
+    if (deliveryParsed.error) {
+      return res.status(400).json({
+        success: false,
+        message: deliveryParsed.error
       });
     }
 
     await client.query('BEGIN');
 
-    let orderTotal = 0;
-    const processedItems = [];
+    // Reject creating orders on explicitly closed days
+    const openDayResult = await client.query(
+      'SELECT is_open FROM open_days WHERE user_id = $1 AND date = $2',
+      [userId, businessDay]
+    );
 
+    if (openDayResult.rows.length > 0 && openDayResult.rows[0].is_open === false) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        success: false,
+        code: 'DAY_CLOSED',
+        error: 'No se pueden crear pedidos en un día cerrado',
+        message: 'No se pueden crear pedidos en un día cerrado'
+      });
+    }
+
+    // Fetch products owned by this tenant
+    const productIds = [...new Set(items.map((i) => Number(i.product_id)))];
+    const productsResult = await client.query(
+      'SELECT id, name, price, is_small FROM products WHERE id = ANY($1::int[]) AND user_id = $2',
+      [productIds, userId]
+    );
+
+    const productMap = new Map(productsResult.rows.map((p) => [Number(p.id), p]));
+
+    const itemsWithProducts = [];
     for (const item of items) {
-      if (!item.product_id || !item.quantity || item.quantity <= 0) {
-        await client.query('ROLLBACK');
-        return res.status(400).json({
-          success: false,
-          message: 'Cada ítem debe tener product_id y quantity válidos'
-        });
-      }
-
-      // Verificar que el producto pertenece al usuario
-      const productResult = await client.query(
-        'SELECT price, is_small FROM products WHERE id = $1 AND user_id = $2',
-        [item.product_id, userId]
-      );
-
-      if (productResult.rows.length === 0) {
+      const product = productMap.get(Number(item.product_id));
+      if (!product) {
         await client.query('ROLLBACK');
         return res.status(404).json({
           success: false,
           message: `Producto con ID ${item.product_id} no encontrado o no autorizado`
         });
       }
-
-      const product = productResult.rows[0];
-      const lineTotal = calculateLineTotal(item.quantity, product.price, product.is_small);
-
-      processedItems.push({
-        ...item,
-        unit_price: product.price,
-        line_total: lineTotal
+      itemsWithProducts.push({
+        product_id: Number(item.product_id),
+        product_name: product.name,
+        masa: item.masa || null,
+        quantity: Number(item.quantity),
+        price: product.price,
+        is_small: Boolean(product.is_small)
       });
-
-      orderTotal += lineTotal;
     }
 
-    const finalDeliveryCost = is_delivery ? (delivery_cost || 0) : 0;
-    orderTotal += finalDeliveryCost;
+    const { items: pricedItems, subtotal } = calculateOrderItemsPricing(itemsWithProducts);
+    const finalDeliveryCost = deliveryParsed.value;
+    const orderTotal = Number((subtotal + finalDeliveryCost).toFixed(2));
 
-    // Crear orden con user_id
     const orderResult = await client.query(
       `INSERT INTO orders (user_id, business_day, is_delivery, delivery_cost, total)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
-      [userId, business_day, is_delivery || false, finalDeliveryCost, orderTotal]
+      [userId, businessDay, isDelivery, finalDeliveryCost, orderTotal]
     );
 
     const order = orderResult.rows[0];
-
     const insertedItems = [];
-    for (const item of processedItems) {
+
+    for (const item of pricedItems) {
       const itemResult = await client.query(
         `INSERT INTO order_items (order_id, product_id, masa, quantity, unit_price, line_total)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING *`,
-        [order.id, item.product_id, item.masa || null, item.quantity, item.unit_price, item.line_total]
+        [order.id, item.product_id, item.masa, item.quantity, item.unit_price, item.line_total]
       );
-      insertedItems.push(itemResult.rows[0]);
+      insertedItems.push({
+        ...itemResult.rows[0],
+        product_name: item.product_name,
+        is_small: item.is_small
+      });
     }
 
     await client.query('COMMIT');
-
-    const completeOrderResult = await db.query(
-      `SELECT 
-        oi.id,
-        oi.order_id,
-        oi.product_id,
-        p.name as product_name,
-        oi.masa,
-        oi.quantity,
-        oi.unit_price,
-        oi.line_total,
-        p.is_small
-      FROM order_items oi
-      JOIN products p ON p.id = oi.product_id
-      WHERE oi.order_id = $1
-      ORDER BY oi.id`,
-      [order.id]
-    );
 
     res.status(201).json({
       success: true,
       message: 'Pedido creado exitosamente',
       data: {
         ...order,
-        items: completeOrderResult.rows
+        items: insertedItems
       }
     });
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {
+      // Ignore rollback error if transaction not started
+    }
     next(error);
   } finally {
     client.release();
   }
 });
 
-// ============================================
-// PUT /api/orders/:id - Actualizar pedido
-// ============================================
+/**
+ * PUT /api/orders/:id - Update existing order
+ */
 router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
-  const client = await db.pool.connect();
+  const client = await db.connect();
 
   try {
-    const { id } = req.params;
+    const orderId = parsePositiveIntId(req.params.id);
+    if (!orderId) {
+      return res.status(400).json({
+        success: false,
+        message: 'ID de pedido inválido'
+      });
+    }
+
     const userId = req.user.id;
     const { business_day, is_delivery, delivery_cost, items } = req.body;
 
-    // Verificar que el pedido pertenece al usuario
+    if (business_day !== undefined && !DATE_REGEX.test(business_day)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+      });
+    }
+
+    const itemsError = validateItemsPayload(items);
+    if (itemsError) {
+      return res.status(400).json({
+        success: false,
+        message: itemsError
+      });
+    }
+
+    const isDelivery = Boolean(is_delivery);
+    const deliveryParsed = parseDeliveryCost(isDelivery, delivery_cost);
+    if (deliveryParsed.error) {
+      return res.status(400).json({
+        success: false,
+        message: deliveryParsed.error
+      });
+    }
+
+    await client.query('BEGIN');
+
     const orderCheck = await client.query(
-      'SELECT id FROM orders WHERE id = $1 AND user_id = $2',
-      [id, userId]
+      'SELECT id, business_day FROM orders WHERE id = $1 AND user_id = $2',
+      [orderId, userId]
     );
 
     if (orderCheck.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({
         success: false,
         message: 'Pedido no encontrado'
       });
     }
 
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Debe incluir al menos un ítem en el pedido'
-      });
-    }
+    const resolvedBusinessDay =
+      business_day || normalizeDateValue(orderCheck.rows[0].business_day);
 
-    await client.query('BEGIN');
+    const productIds = [...new Set(items.map((i) => Number(i.product_id)))];
+    const productsResult = await client.query(
+      'SELECT id, name, price, is_small FROM products WHERE id = ANY($1::int[]) AND user_id = $2',
+      [productIds, userId]
+    );
 
-    await client.query('DELETE FROM order_items WHERE order_id = $1', [id]);
+    const productMap = new Map(productsResult.rows.map((p) => [Number(p.id), p]));
 
-    let orderTotal = 0;
-    const processedItems = [];
-
+    const itemsWithProducts = [];
     for (const item of items) {
-      if (!item.product_id || !item.quantity || item.quantity <= 0) {
-        await client.query('ROLLBACK');
-        return res.status(400).json({
-          success: false,
-          message: 'Cada ítem debe tener product_id y quantity válidos'
-        });
-      }
-
-      // Verificar ownership del producto
-      const productResult = await client.query(
-        'SELECT price, is_small FROM products WHERE id = $1 AND user_id = $2',
-        [item.product_id, userId]
-      );
-
-      if (productResult.rows.length === 0) {
+      const product = productMap.get(Number(item.product_id));
+      if (!product) {
         await client.query('ROLLBACK');
         return res.status(404).json({
           success: false,
           message: `Producto con ID ${item.product_id} no encontrado o no autorizado`
         });
       }
-
-      const product = productResult.rows[0];
-      const lineTotal = calculateLineTotal(item.quantity, product.price, product.is_small);
-
-      processedItems.push({
-        ...item,
-        unit_price: product.price,
-        line_total: lineTotal
+      itemsWithProducts.push({
+        product_id: Number(item.product_id),
+        product_name: product.name,
+        masa: item.masa || null,
+        quantity: Number(item.quantity),
+        price: product.price,
+        is_small: Boolean(product.is_small)
       });
-
-      orderTotal += lineTotal;
     }
 
-    const finalDeliveryCost = is_delivery ? (delivery_cost || 0) : 0;
-    orderTotal += finalDeliveryCost;
+    const { items: pricedItems, subtotal } = calculateOrderItemsPricing(itemsWithProducts);
+    const finalDeliveryCost = deliveryParsed.value;
+    const orderTotal = Number((subtotal + finalDeliveryCost).toFixed(2));
+
+    await client.query('DELETE FROM order_items WHERE order_id = $1', [orderId]);
 
     const orderResult = await client.query(
-      `UPDATE orders 
-       SET business_day = $1, is_delivery = $2, delivery_cost = $3, total = $4
+      `UPDATE orders
+       SET business_day = $1, is_delivery = $2, delivery_cost = $3, total = $4, updated_at = CURRENT_TIMESTAMP
        WHERE id = $5 AND user_id = $6
        RETURNING *`,
-      [business_day, is_delivery || false, finalDeliveryCost, orderTotal, id, userId]
+      [resolvedBusinessDay, isDelivery, finalDeliveryCost, orderTotal, orderId, userId]
     );
 
-    for (const item of processedItems) {
-      await client.query(
+    const insertedItems = [];
+    for (const item of pricedItems) {
+      const itemResult = await client.query(
         `INSERT INTO order_items (order_id, product_id, masa, quantity, unit_price, line_total)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [id, item.product_id, item.masa || null, item.quantity, item.unit_price, item.line_total]
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING *`,
+        [orderId, item.product_id, item.masa, item.quantity, item.unit_price, item.line_total]
       );
+      insertedItems.push({
+        ...itemResult.rows[0],
+        product_name: item.product_name,
+        is_small: item.is_small
+      });
     }
 
     await client.query('COMMIT');
-
-    const completeOrderResult = await db.query(
-      `SELECT 
-        oi.id,
-        oi.order_id,
-        oi.product_id,
-        p.name as product_name,
-        oi.masa,
-        oi.quantity,
-        oi.unit_price,
-        oi.line_total,
-        p.is_small
-      FROM order_items oi
-      JOIN products p ON p.id = oi.product_id
-      WHERE oi.order_id = $1
-      ORDER BY oi.id`,
-      [id]
-    );
 
     res.json({
       success: true,
       message: 'Pedido actualizado exitosamente',
       data: {
         ...orderResult.rows[0],
-        items: completeOrderResult.rows
+        items: insertedItems
       }
     });
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {
+      // Ignore rollback error if transaction not started
+    }
     next(error);
   } finally {
     client.release();
   }
 });
 
-// ============================================
-// DELETE /api/orders/:id - Eliminar pedido
-// ============================================
+/**
+ * DELETE /api/orders/:id - Delete order
+ */
 router.delete('/:id', logAudit('DELETE_ORDER'), async (req, res, next) => {
   try {
-    const { id } = req.params;
-    const userId = req.user.id;
+    const orderId = parsePositiveIntId(req.params.id);
+    if (!orderId) {
+      return res.status(400).json({
+        success: false,
+        message: 'ID de pedido inválido'
+      });
+    }
 
-    // Verificar ownership antes de eliminar
     const result = await db.query(
       'DELETE FROM orders WHERE id = $1 AND user_id = $2 RETURNING id',
-      [id, userId]
+      [orderId, req.user.id]
     );
 
     if (result.rows.length === 0) {
@@ -431,5 +553,8 @@ router.delete('/:id', logAudit('DELETE_ORDER'), async (req, res, next) => {
     next(error);
   }
 });
+
+router.calculateOrderItemsPricing = calculateOrderItemsPricing;
+router.getElSalvadorDateString = getElSalvadorDateString;
 
 module.exports = router;

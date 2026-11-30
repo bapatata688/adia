@@ -1,42 +1,72 @@
 /**
  * ============================================
- * MIDDLEWARE DE AUTENTICACIÓN
+ * AUTHENTICATION & SECURITY MIDDLEWARE
  * ============================================
- * Archivo: middleware/auth.js
- * Propósito: Proteger rutas y validar tokens JWT
- * 
- * Funciones:
- * - authenticateToken: Valida JWT en header Authorization
- * - optionalAuth: Autenticación opcional (no bloquea si no hay token)
- * - requireAuth: Requiere autenticación obligatoria
- * - extractUser: Extrae información del usuario del token
- * 
- * Uso:
- * const { requireAuth } = require('./middleware/auth');
- * app.use('/api/orders', requireAuth, ordersRoutes);
  */
 
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const db = require('../config/database');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'tu_secreto_super_seguro_cambialo_en_produccion';
-const JWT_EXPIRES_IN = '24h';
-const JWT_REFRESH_EXPIRES_IN = '7d';
+const resolveJwtSecret = () => {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim() !== '') {
+    return process.env.JWT_SECRET;
+  }
 
-/**
- * Extrae el token del header Authorization
- * Soporta formato: "Bearer <token>"
- */
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET environment variable is required in production');
+  }
+
+  if (process.env.NODE_ENV === 'test') {
+    return 'adia-test-jwt-secret-key-do-not-use-in-prod';
+  }
+
+  console.warn('⚠️  JWT_SECRET not set; using ephemeral development-only secret');
+  return crypto.randomBytes(32).toString('hex');
+};
+
+const JWT_SECRET = resolveJwtSecret();
+const JWT_ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN || process.env.JWT_EXPIRES_IN || '24h';
+const JWT_REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
+
+const ALLOWED_TABLES = new Set(['orders', 'products', 'open_days']);
+const SENSITIVE_KEYS = new Set([
+  'password',
+  'password_hash',
+  'currentPassword',
+  'newPassword',
+  'token',
+  'resetToken',
+  'rememberToken',
+  'remember_token',
+  'refreshToken',
+  'accessToken'
+]);
+
+const scrubSensitiveFields = (obj) => {
+  if (!obj || typeof obj !== 'object') {
+    return obj;
+  }
+  if (Array.isArray(obj)) {
+    return obj.map(scrubSensitiveFields);
+  }
+  const clean = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (SENSITIVE_KEYS.has(key)) {
+      continue;
+    }
+    clean[key] = value && typeof value === 'object' ? scrubSensitiveFields(value) : value;
+  }
+  return clean;
+};
+
 const extractToken = (req) => {
   const authHeader = req.headers.authorization;
-
   if (!authHeader) {
     return null;
   }
 
-  // Formato: "Bearer TOKEN"
   const parts = authHeader.split(' ');
-
   if (parts.length !== 2 || parts[0] !== 'Bearer') {
     return null;
   }
@@ -44,10 +74,9 @@ const extractToken = (req) => {
   return parts[1];
 };
 
-/**
- * Middleware principal de autenticación
- * Valida JWT y adjunta información del usuario a req.user
- */
+const isInvalidTokenType = (decoded) =>
+  decoded.type === 'refresh' || (decoded.type !== undefined && decoded.type !== 'access');
+
 const authenticateToken = async (req, res, next) => {
   try {
     const token = extractToken(req);
@@ -59,7 +88,6 @@ const authenticateToken = async (req, res, next) => {
       });
     }
 
-    // Verificar el token
     let decoded;
     try {
       decoded = jwt.verify(token, JWT_SECRET);
@@ -77,9 +105,15 @@ const authenticateToken = async (req, res, next) => {
       });
     }
 
-    // Verificar que el usuario existe y está activo
+    if (isInvalidTokenType(decoded)) {
+      return res.status(401).json({
+        error: 'Tipo de token inválido',
+        code: 'INVALID_TOKEN_TYPE'
+      });
+    }
+
     const result = await db.query(
-      'SELECT id, email, business_name, is_active FROM users WHERE id = $1',
+      'SELECT id, email, business_name, is_active, trial_ends_at FROM users WHERE id = $1',
       [decoded.userId]
     );
 
@@ -99,26 +133,32 @@ const authenticateToken = async (req, res, next) => {
       });
     }
 
-    // Adjuntar información del usuario a la request
+    const trialExpired = Boolean(user.trial_ends_at && new Date(user.trial_ends_at) < new Date());
+
     req.user = {
       id: user.id,
       email: user.email,
-      businessName: user.business_name
+      businessName: user.business_name,
+      trialEndsAt: user.trial_ends_at,
+      trialExpired
     };
+
+    if (process.env.ENFORCE_TRIAL === 'true' && trialExpired) {
+      return res.status(403).json({
+        error: 'Período de prueba expirado',
+        code: 'TRIAL_EXPIRED'
+      });
+    }
 
     next();
   } catch (error) {
-    console.error('Error en authenticateToken:', error);
+    console.error('Error in authenticateToken:', error.message);
     return res.status(500).json({
       error: 'Error interno del servidor'
     });
   }
 };
 
-/**
- * Middleware de autenticación opcional
- * No bloquea la request si no hay token, pero lo valida si existe
- */
 const optionalAuth = async (req, res, next) => {
   try {
     const token = extractToken(req);
@@ -128,52 +168,67 @@ const optionalAuth = async (req, res, next) => {
       return next();
     }
 
-    // Si hay token, validarlo
     const decoded = jwt.verify(token, JWT_SECRET);
 
+    if (isInvalidTokenType(decoded)) {
+      req.user = null;
+      return next();
+    }
+
     const result = await db.query(
-      'SELECT id, email, business_name, is_active FROM users WHERE id = $1 AND is_active = true',
+      'SELECT id, email, business_name, is_active, trial_ends_at FROM users WHERE id = $1 AND is_active = true',
       [decoded.userId]
     );
 
     if (result.rows.length > 0) {
       const user = result.rows[0];
-      req.user = {
-        id: user.id,
-        email: user.email,
-        businessName: user.business_name
-      };
+      const trialExpired = Boolean(user.trial_ends_at && new Date(user.trial_ends_at) < new Date());
+
+      if (process.env.ENFORCE_TRIAL === 'true' && trialExpired) {
+        req.user = null;
+      } else {
+        req.user = {
+          id: user.id,
+          email: user.email,
+          businessName: user.business_name,
+          trialEndsAt: user.trial_ends_at,
+          trialExpired
+        };
+      }
     } else {
       req.user = null;
     }
 
     next();
   } catch (error) {
-    // Si el token es inválido, continuar sin usuario
     req.user = null;
     next();
   }
 };
 
-/**
- * Alias para mejor legibilidad en rutas
- */
 const requireAuth = authenticateToken;
 
-/**
- * Genera un nuevo token JWT
- */
-const generateToken = (userId, expiresIn = JWT_EXPIRES_IN) => {
-  return jwt.sign(
-    { userId },
-    JWT_SECRET,
-    { expiresIn }
-  );
+const generateAccessToken = (userId, email = undefined, expiresIn = JWT_ACCESS_EXPIRES_IN) => {
+  const payload = { userId, type: 'access' };
+  if (email) {
+    payload.email = email;
+  }
+  return jwt.sign(payload, JWT_SECRET, { expiresIn });
 };
 
-/**
- * Genera un refresh token
- */
+const generateToken = (userId, emailOrExpiresIn = undefined) => {
+  if (
+    typeof emailOrExpiresIn === 'string' &&
+    emailOrExpiresIn.includes('@')
+  ) {
+    return generateAccessToken(userId, emailOrExpiresIn, JWT_ACCESS_EXPIRES_IN);
+  }
+  if (emailOrExpiresIn !== undefined) {
+    return generateAccessToken(userId, undefined, emailOrExpiresIn);
+  }
+  return generateAccessToken(userId);
+};
+
 const generateRefreshToken = (userId) => {
   return jwt.sign(
     { userId, type: 'refresh' },
@@ -182,35 +237,20 @@ const generateRefreshToken = (userId) => {
   );
 };
 
-/**
- * Verifica un refresh token
- */
 const verifyRefreshToken = (token) => {
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-
     if (decoded.type !== 'refresh') {
-      throw new Error('Token inválido');
+      return null;
     }
-
     return decoded.userId;
   } catch (error) {
     return null;
   }
 };
 
-/**
- * Genera remember token para sesiones persistentes
- */
-const generateRememberToken = () => {
-  const crypto = require('crypto');
-  return crypto.randomBytes(64).toString('hex');
-};
+const generateRememberToken = () => crypto.randomBytes(64).toString('hex');
 
-/**
- * Middleware para logging de auditoría
- * Registra acciones del usuario en audit_logs
- */
 const logAudit = (action) => {
   return async (req, res, next) => {
     try {
@@ -218,11 +258,9 @@ const logAudit = (action) => {
         return next();
       }
 
-      // Capturar datos de la request original
       const originalJson = res.json.bind(res);
 
       res.json = function (data) {
-        // Registrar en audit_logs después de respuesta exitosa
         if (res.statusCode >= 200 && res.statusCode < 300) {
           db.query(
             `INSERT INTO audit_logs (user_id, action, ip_address, user_agent)
@@ -230,10 +268,10 @@ const logAudit = (action) => {
             [
               req.user.id,
               action,
-              req.ip || req.connection.remoteAddress,
-              req.get('user-agent')
+              req.ip || null,
+              req.get('user-agent') || null
             ]
-          ).catch(err => console.error('Error logging audit:', err));
+          ).catch((err) => console.error('Error logging audit:', err.message));
         }
 
         return originalJson(data);
@@ -241,69 +279,100 @@ const logAudit = (action) => {
 
       next();
     } catch (error) {
-      console.error('Error en logAudit:', error);
+      console.error('Error in logAudit:', error.message);
       next();
     }
   };
 };
 
-/**
- * Rate limiting simple para prevenir brute force
- * Almacena intentos en memoria (usar Redis en producción)
- */
 const loginAttempts = new Map();
 
-const rateLimitLogin = (maxAttempts = 5, windowMs = 15 * 60 * 1000) => {
+const normalizeEmail = (email) =>
+  typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+const pruneExpiredAttempts = (now) => {
+  for (const [key, entry] of loginAttempts.entries()) {
+    if (now > entry.resetAt) {
+      loginAttempts.delete(key);
+    }
+  }
+};
+
+const rateLimitLogin = (maxAttempts, windowMs) => {
+  const limit = maxAttempts ?? (Number(process.env.RATE_LIMIT_MAX_REQUESTS) || 5);
+  const windowDuration = windowMs ?? (Number(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000);
+
   return (req, res, next) => {
-    const identifier = req.body.email || req.ip;
     const now = Date.now();
+    pruneExpiredAttempts(now);
+
+    const ip = req.ip || 'unknown';
+    const normalizedEmail = normalizeEmail(req.body?.email);
+    const identifier = `${ip}:${normalizedEmail}`;
 
     if (!loginAttempts.has(identifier)) {
-      loginAttempts.set(identifier, { count: 1, resetAt: now + windowMs });
+      loginAttempts.set(identifier, { count: 1, resetAt: now + windowDuration });
       return next();
     }
 
     const attempts = loginAttempts.get(identifier);
 
-    // Resetear si pasó la ventana de tiempo
     if (now > attempts.resetAt) {
-      loginAttempts.set(identifier, { count: 1, resetAt: now + windowMs });
+      loginAttempts.set(identifier, { count: 1, resetAt: now + windowDuration });
       return next();
     }
 
-    // Verificar límite
-    if (attempts.count >= maxAttempts) {
+    if (attempts.count >= limit) {
       const waitTime = Math.ceil((attempts.resetAt - now) / 1000 / 60);
       return res.status(429).json({
-        error: `Demasiados intentos de inicio de sesión. Intenta de nuevo en ${waitTime} minutos.`,
+        error: `Demasiados intentos. Intenta de nuevo en ${waitTime} minutos.`,
         code: 'RATE_LIMIT_EXCEEDED',
         retryAfter: attempts.resetAt
       });
     }
 
-    // Incrementar contador
-    attempts.count++;
+    attempts.count += 1;
     loginAttempts.set(identifier, attempts);
 
     next();
   };
 };
 
-/**
- * Limpiar intentos de login después de éxito
- */
-const clearLoginAttempts = (identifier) => {
-  loginAttempts.delete(identifier);
+const clearLoginAttempts = (ipOrEmail, email = undefined) => {
+  if (email !== undefined) {
+    const normalized = normalizeEmail(email);
+    loginAttempts.delete(`${ipOrEmail || 'unknown'}:${normalized}`);
+    return;
+  }
+
+  const normalized = normalizeEmail(ipOrEmail);
+  loginAttempts.delete(normalized);
+  for (const key of loginAttempts.keys()) {
+    if (key.endsWith(`:${normalized}`)) {
+      loginAttempts.delete(key);
+    }
+  }
 };
 
-/**
- * Middleware para validar ownership de recursos
- * Verifica que el user_id del recurso coincida con req.user.id
- */
 const validateOwnership = (tableName, paramName = 'id') => {
   return async (req, res, next) => {
     try {
-      const resourceId = req.params[paramName];
+      if (!ALLOWED_TABLES.has(tableName)) {
+        return res.status(400).json({
+          error: 'Recurso no permitido',
+          code: 'INVALID_RESOURCE_TABLE'
+        });
+      }
+
+      const rawId = req.params[paramName];
+      const resourceId = Number(rawId);
+      if (!Number.isInteger(resourceId) || resourceId <= 0) {
+        return res.status(400).json({
+          error: 'ID de recurso inválido',
+          code: 'INVALID_ID'
+        });
+      }
+
       const userId = req.user.id;
 
       const result = await db.query(
@@ -326,7 +395,7 @@ const validateOwnership = (tableName, paramName = 'id') => {
 
       next();
     } catch (error) {
-      console.error('Error en validateOwnership:', error);
+      console.error('Error in validateOwnership:', error.message);
       return res.status(500).json({
         error: 'Error interno del servidor'
       });
@@ -338,6 +407,7 @@ module.exports = {
   authenticateToken,
   requireAuth,
   optionalAuth,
+  generateAccessToken,
   generateToken,
   generateRefreshToken,
   verifyRefreshToken,
@@ -346,6 +416,7 @@ module.exports = {
   rateLimitLogin,
   clearLoginAttempts,
   validateOwnership,
-  JWT_SECRET,
-  JWT_EXPIRES_IN
+  scrubSensitiveFields,
+  ALLOWED_TABLES,
+  JWT_EXPIRES_IN: JWT_ACCESS_EXPIRES_IN
 };

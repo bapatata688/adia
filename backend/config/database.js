@@ -1,50 +1,62 @@
 /**
  * ============================================
- * CONFIGURACIÓN DE BASE DE DATOS
+ * DATABASE CONFIGURATION (PostgreSQL Pool)
  * ============================================
- * Pool de conexiones a PostgreSQL usando el paquete 'pg'
- * Maneja todas las queries a la base de datos del sistema
  */
 
 const { Pool } = require('pg');
 
-// Configuración del pool de conexiones
+/**
+ * Resolves PostgreSQL SSL configuration based on DB_SSL env var,
+ * connection string hints, or NODE_ENV.
+ */
+const resolveSslConfig = (connectionString = '', env = process.env) => {
+  if (env.DB_SSL === 'false') {
+    return false;
+  }
+
+  if (
+    env.DB_SSL === 'true' ||
+    /sslmode=require|neon\.tech|render\.com/i.test(connectionString || '') ||
+    env.NODE_ENV === 'production'
+  ) {
+    return { rejectUnauthorized: false };
+  }
+
+  return false;
+};
+
+if (!process.env.DATABASE_URL && process.env.NODE_ENV !== 'test') {
+  throw new Error('DATABASE_URL environment variable is required');
+}
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.NODE_ENV === 'production' ? {
-    rejectUnauthorized: false // Necesario para Render y otros servicios cloud
-  } : false,
-  max: 20, // Máximo de conexiones en el pool
-  idleTimeoutMillis: 30000, // Tiempo antes de cerrar conexión idle
-  connectionTimeoutMillis: 2000, // Timeout para establecer conexión
-});
-
-// Event listeners para debugging
-pool.on('connect', () => {
-  console.log(' Nueva conexión establecida con la base de datos');
+  ssl: resolveSslConfig(process.env.DATABASE_URL, process.env),
+  max: 20,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000
 });
 
 pool.on('error', (err) => {
-  console.error(' Error inesperado en pool de base de datos:', err);
+  console.error('Unexpected PostgreSQL pool error:', err.message);
 });
 
-// Helper para queries con manejo de errores
 const query = async (text, params) => {
   const start = Date.now();
   try {
     const res = await pool.query(text, params);
     const duration = Date.now() - start;
-    console.log(`Query ejecutada en ${duration}ms:`, text.substring(0, 50) + '...');
+    if (process.env.NODE_ENV !== 'test') {
+      console.log(`Query executed in ${duration}ms: ${text.substring(0, 60).replace(/\s+/g, ' ')}...`);
+    }
     return res;
   } catch (error) {
-    console.error(' Error en query:', error.message);
-    console.error('Query:', text);
-    console.error('Params:', params);
+    console.error('Database query error:', error.message);
     throw error;
   }
 };
 
-// Helper para transacciones
 const transaction = async (callback) => {
   const client = await pool.connect();
   try {
@@ -64,7 +76,8 @@ module.exports = {
   query,
   transaction,
   pool,
-  // Exponer métodos del pool para casos específicos
+  resolveSslConfig,
   connect: () => pool.connect(),
+  getClient: () => pool.connect(),
   end: () => pool.end()
 };

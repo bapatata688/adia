@@ -1,8 +1,7 @@
 /**
  * ============================================
- * RUTAS DE PRODUCTOS - CORREGIDO
+ * PRODUCTS ROUTES (Multi-tenant)
  * ============================================
- * FIX: Estructura de respuesta consistente con el frontend
  */
 
 const express = require('express');
@@ -11,26 +10,68 @@ const { logAudit } = require('../middleware/auth');
 
 const router = express.Router();
 
+const parsePositiveIntId = (rawId) => {
+  const parsed = Number(rawId);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    return null;
+  }
+  return parsed;
+};
+
+const isValidPrice = (price) => {
+  if (price === undefined || price === null || price === '' || typeof price === 'boolean') {
+    return false;
+  }
+  const num = Number(price);
+  return !Number.isNaN(num) && num >= 0;
+};
+
+/**
+ * GET /api/products/stats/summary
+ */
+router.get('/stats/summary', async (req, res) => {
+  try {
+    const result = await db.query(
+      `SELECT
+         COUNT(*) AS total_products,
+         COUNT(CASE WHEN masa = 'maíz' THEN 1 END) AS maiz_products,
+         COUNT(CASE WHEN masa = 'arroz' THEN 1 END) AS arroz_products,
+         ROUND(AVG(price), 2) AS avg_price,
+         MAX(price) AS max_price,
+         MIN(price) AS min_price
+       FROM products
+       WHERE user_id = $1`,
+      [req.user.id]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        stats: result.rows[0]
+      }
+    });
+  } catch (error) {
+    console.error('Error getting product stats:', error.message);
+    res.status(500).json({
+      success: false,
+      error: 'Error al obtener estadísticas'
+    });
+  }
+});
+
 /**
  * GET /api/products
- * Obtener todos los productos del usuario autenticado
- * FIX: Cambiado de { products: [...] } a { data: { data: [...] } }
  */
 router.get('/', async (req, res) => {
   try {
-    const userId = req.user.id;
-
     const result = await db.query(
       `SELECT id, name, masa, price, is_small, created_at
        FROM products
        WHERE user_id = $1
        ORDER BY name, masa`,
-      [userId]
+      [req.user.id]
     );
 
-    console.log(`✅ Productos obtenidos: ${result.rows.length} items para user_id=${userId}`);
-
-    // FIX: Estructura correcta para el frontend
     res.json({
       success: true,
       data: {
@@ -38,29 +79,32 @@ router.get('/', async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('❌ Error obteniendo productos:', error);
+    console.error('Error getting products:', error.message);
     res.status(500).json({
       success: false,
-      error: 'Error al obtener productos',
-      message: error.message
+      error: 'Error al obtener productos'
     });
   }
 });
 
 /**
  * GET /api/products/:id
- * Obtener un producto específico
  */
 router.get('/:id', async (req, res) => {
   try {
-    const { id } = req.params;
-    const userId = req.user.id;
+    const productId = parsePositiveIntId(req.params.id);
+    if (!productId) {
+      return res.status(400).json({
+        success: false,
+        error: 'ID de producto inválido'
+      });
+    }
 
     const result = await db.query(
       `SELECT id, name, masa, price, is_small, created_at
        FROM products
        WHERE id = $1 AND user_id = $2`,
-      [id, userId]
+      [productId, req.user.id]
     );
 
     if (result.rows.length === 0) {
@@ -77,7 +121,7 @@ router.get('/:id', async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('❌ Error obteniendo producto:', error);
+    console.error('Error getting product:', error.message);
     res.status(500).json({
       success: false,
       error: 'Error al obtener producto'
@@ -87,47 +131,35 @@ router.get('/:id', async (req, res) => {
 
 /**
  * POST /api/products
- * Crear un nuevo producto
- * FIX: Validaciones mejoradas y respuesta consistente
  */
 router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
   try {
     const { name, masa, price, is_small } = req.body;
     const userId = req.user.id;
 
-    console.log('📝 Creando producto:', { name, masa, price, is_small, userId });
-
-    // Validaciones
-    if (!name || name.trim() === '') {
+    if (!name || typeof name !== 'string' || name.trim() === '') {
       return res.status(400).json({
         success: false,
         error: 'El nombre del producto es requerido'
       });
     }
 
-    if (!price || isNaN(price)) {
+    if (!isValidPrice(price)) {
       return res.status(400).json({
         success: false,
-        error: 'El precio es requerido y debe ser un número'
+        error: 'El precio es requerido y debe ser un número mayor o igual a 0'
       });
     }
 
-    if (parseFloat(price) < 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'El precio no puede ser negativo'
-      });
-    }
-
-    // Validar masa si se proporciona
-    if (masa && masa.trim() !== '' && !['maíz', 'arroz'].includes(masa)) {
+    if (masa !== undefined && masa !== null && String(masa).trim() !== '' && !['maíz', 'arroz'].includes(masa)) {
       return res.status(400).json({
         success: false,
         error: 'Masa debe ser "maíz", "arroz" o vacío'
       });
     }
 
-    // Insertar producto
+    const normalizedMasa = masa && String(masa).trim() !== '' ? masa : null;
+
     const result = await db.query(
       `INSERT INTO products (user_id, name, masa, price, is_small)
        VALUES ($1, $2, $3, $4, $5)
@@ -135,13 +167,11 @@ router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
       [
         userId,
         name.trim(),
-        masa && masa.trim() !== '' ? masa : null,
-        parseFloat(price),
-        is_small || false
+        normalizedMasa,
+        Number(Number.parseFloat(price).toFixed(2)),
+        Boolean(is_small)
       ]
     );
-
-    console.log('✅ Producto creado exitosamente:', result.rows[0]);
 
     res.status(201).json({
       success: true,
@@ -151,7 +181,7 @@ router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('❌ Error creando producto:', error);
+    console.error('Error creating product:', error.message);
 
     if (error.code === '23505') {
       return res.status(409).json({
@@ -162,28 +192,30 @@ router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
 
     res.status(500).json({
       success: false,
-      error: 'Error al crear producto',
-      message: error.message
+      error: 'Error al crear producto'
     });
   }
 });
 
 /**
  * PUT /api/products/:id
- * Actualizar un producto existente
  */
 router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
   try {
-    const { id } = req.params;
+    const productId = parsePositiveIntId(req.params.id);
+    if (!productId) {
+      return res.status(400).json({
+        success: false,
+        error: 'ID de producto inválido'
+      });
+    }
+
     const { name, masa, price, is_small } = req.body;
     const userId = req.user.id;
 
-    console.log('📝 Actualizando producto:', { id, name, masa, price, is_small });
-
-    // Verificar que el producto pertenece al usuario
     const existingProduct = await db.query(
       'SELECT id FROM products WHERE id = $1 AND user_id = $2',
-      [id, userId]
+      [productId, userId]
     );
 
     if (existingProduct.rows.length === 0) {
@@ -193,22 +225,27 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
       });
     }
 
-    // Validaciones
-    if (masa && !['maíz', 'arroz'].includes(masa) && masa.trim() !== '') {
+    if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
+      return res.status(400).json({
+        success: false,
+        error: 'El nombre del producto no puede estar vacío'
+      });
+    }
+
+    if (masa !== undefined && masa !== null && String(masa).trim() !== '' && !['maíz', 'arroz'].includes(masa)) {
       return res.status(400).json({
         success: false,
         error: 'Masa debe ser "maíz", "arroz" o vacío'
       });
     }
 
-    if (price !== undefined && parseFloat(price) < 0) {
+    if (price !== undefined && !isValidPrice(price)) {
       return res.status(400).json({
         success: false,
-        error: 'El precio no puede ser negativo'
+        error: 'El precio debe ser un número mayor o igual a 0'
       });
     }
 
-    // Construir query dinámicamente
     const updates = [];
     const values = [];
     let paramCounter = 1;
@@ -220,17 +257,17 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
 
     if (masa !== undefined) {
       updates.push(`masa = $${paramCounter++}`);
-      values.push(masa && masa.trim() !== '' ? masa : null);
+      values.push(masa && String(masa).trim() !== '' ? masa : null);
     }
 
     if (price !== undefined) {
       updates.push(`price = $${paramCounter++}`);
-      values.push(parseFloat(price));
+      values.push(Number(Number.parseFloat(price).toFixed(2)));
     }
 
     if (is_small !== undefined) {
       updates.push(`is_small = $${paramCounter++}`);
-      values.push(is_small);
+      values.push(Boolean(is_small));
     }
 
     if (updates.length === 0) {
@@ -240,17 +277,15 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
       });
     }
 
-    values.push(id, userId);
+    values.push(productId, userId);
 
     const result = await db.query(
       `UPDATE products
-       SET ${updates.join(', ')}
+       SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
        WHERE id = $${paramCounter++} AND user_id = $${paramCounter++}
        RETURNING id, name, masa, price, is_small, created_at`,
       values
     );
-
-    console.log('✅ Producto actualizado exitosamente:', result.rows[0]);
 
     res.json({
       success: true,
@@ -260,29 +295,38 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('❌ Error actualizando producto:', error);
+    console.error('Error updating product:', error.message);
+
+    if (error.code === '23505') {
+      return res.status(409).json({
+        success: false,
+        error: 'Ya existe un producto similar'
+      });
+    }
+
     res.status(500).json({
       success: false,
-      error: 'Error al actualizar producto',
-      message: error.message
+      error: 'Error al actualizar producto'
     });
   }
 });
 
 /**
  * DELETE /api/products/:id
- * Eliminar un producto
  */
 router.delete('/:id', logAudit('DELETE_PRODUCT'), async (req, res) => {
   try {
-    const { id } = req.params;
-    const userId = req.user.id;
-
-    console.log('🗑️ Eliminando producto:', { id, userId });
+    const productId = parsePositiveIntId(req.params.id);
+    if (!productId) {
+      return res.status(400).json({
+        success: false,
+        error: 'ID de producto inválido'
+      });
+    }
 
     const result = await db.query(
       'DELETE FROM products WHERE id = $1 AND user_id = $2 RETURNING id, name',
-      [id, userId]
+      [productId, req.user.id]
     );
 
     if (result.rows.length === 0) {
@@ -292,8 +336,6 @@ router.delete('/:id', logAudit('DELETE_PRODUCT'), async (req, res) => {
       });
     }
 
-    console.log('✅ Producto eliminado:', result.rows[0]);
-
     res.json({
       success: true,
       message: 'Producto eliminado exitosamente',
@@ -302,7 +344,7 @@ router.delete('/:id', logAudit('DELETE_PRODUCT'), async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('❌ Error eliminando producto:', error);
+    console.error('Error deleting product:', error.message);
 
     if (error.code === '23503') {
       return res.status(400).json({
@@ -313,44 +355,7 @@ router.delete('/:id', logAudit('DELETE_PRODUCT'), async (req, res) => {
 
     res.status(500).json({
       success: false,
-      error: 'Error al eliminar producto',
-      message: error.message
-    });
-  }
-});
-
-/**
- * GET /api/products/stats/summary
- * Obtener estadísticas de productos
- */
-router.get('/stats/summary', async (req, res) => {
-  try {
-    const userId = req.user.id;
-
-    const result = await db.query(
-      `SELECT
-         COUNT(*) as total_products,
-         COUNT(CASE WHEN masa = 'maíz' THEN 1 END) as maiz_products,
-         COUNT(CASE WHEN masa = 'arroz' THEN 1 END) as arroz_products,
-         ROUND(AVG(price), 2) as avg_price,
-         MAX(price) as max_price,
-         MIN(price) as min_price
-       FROM products
-       WHERE user_id = $1`,
-      [userId]
-    );
-
-    res.json({
-      success: true,
-      data: {
-        stats: result.rows[0]
-      }
-    });
-  } catch (error) {
-    console.error('❌ Error obteniendo estadísticas:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Error al obtener estadísticas'
+      error: 'Error al eliminar producto'
     });
   }
 });

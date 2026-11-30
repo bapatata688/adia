@@ -1,9 +1,7 @@
 /**
  * ============================================
- * SERVIDOR PRINCIPAL - Sistema Pupusería
+ * ADIA v2.0 API SERVER
  * ============================================
- * FIX: CORS mejorado y mejor logging
- * MANTIENE: Todas las funcionalidades originales
  */
 
 const express = require('express');
@@ -14,7 +12,6 @@ require('dotenv').config();
 const db = require('./config/database');
 const { requireAuth } = require('./middleware/auth');
 
-// Importar rutas
 const authRoutes = require('./routes/auth');
 const productsRoutes = require('./routes/products');
 const ordersRoutes = require('./routes/orders');
@@ -25,26 +22,22 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
 
-console.log('🚀 Iniciando servidor...');
-console.log('📍 Entorno:', NODE_ENV);
-console.log('🔢 Puerto:', PORT);
+app.set('trust proxy', 1);
 
-// ============================================
-// MIDDLEWARES
-// ============================================
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false
+  })
+);
 
-// Seguridad básica con helmet
-app.use(helmet({
-  contentSecurityPolicy: false,
-  crossOriginEmbedderPolicy: false
-}));
-
-// ============================================
-// CORS MEJORADO
-// ============================================
+const envOrigins = (process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 const allowedOrigins = [
-  process.env.FRONTEND_URL,
+  ...envOrigins,
   'http://localhost:3000',
   'http://localhost:5173',
   'http://localhost:5174',
@@ -53,121 +46,109 @@ const allowedOrigins = [
   'capacitor://localhost',
   'http://localhost',
   'https://localhost'
-].filter(Boolean);
+];
 
-console.log('🌐 Orígenes CORS permitidos:', allowedOrigins);
-
-app.use(cors({
-  origin: function (origin, callback) {
-    // Permitir peticiones sin origen (Postman, curl, apps móviles)
+const corsOptions = {
+  origin: (origin, callback) => {
     if (!origin) {
-      console.log('✅ Petición sin origen permitida (Postman/curl)');
       return callback(null, true);
     }
 
-    // Verificar si el origen está en la lista
     if (allowedOrigins.includes(origin)) {
-      console.log('✅ Origen CORS permitido:', origin);
-      callback(null, true);
-    } else {
-      console.log('❌ Origen CORS bloqueado:', origin);
-      console.log('   Orígenes válidos:', allowedOrigins);
-      callback(new Error(`Origen no permitido por CORS: ${origin}`));
+      return callback(null, true);
     }
+
+    return callback(new Error(`Origen no permitido por CORS: ${origin}`));
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
   exposedHeaders: ['Content-Range', 'X-Content-Range'],
-  maxAge: 86400 // 24 horas
-}));
+  maxAge: 86400
+};
 
-// Pre-flight requests
-app.options('*', cors());
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
-// Parser de JSON
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Logger mejorado de requests
-app.use((req, res, next) => {
-  const timestamp = new Date().toISOString();
-  const origin = req.get('origin') || 'No origin';
-  console.log(`[${timestamp}] ${req.method} ${req.path} - Origin: ${origin}`);
-  next();
-});
-
-// ============================================
-// RUTAS API
-// ============================================
-
-// Health check (pública)
-app.get('/health', (req, res) => {
-  res.json({
-    status: 'OK',
-    timestamp: new Date().toISOString(),
-    service: 'Pupuseria Sales API',
-    version: '2.0.0',
-    environment: NODE_ENV,
-    uptime: process.uptime()
+if (NODE_ENV !== 'test') {
+  app.use((req, res, next) => {
+    const timestamp = new Date().toISOString();
+    const origin = req.get('origin') || 'No origin';
+    console.log(`[${timestamp}] ${req.method} ${req.path} - Origin: ${origin}`);
+    next();
   });
+}
+
+// Health check with live DB probe
+app.get('/health', async (req, res) => {
+  try {
+    await db.query('SELECT 1');
+    return res.status(200).json({
+      status: 'OK',
+      database: 'connected',
+      timestamp: new Date().toISOString(),
+      service: 'ADIA Sales API',
+      version: '2.0.0',
+      environment: NODE_ENV,
+      uptime: process.uptime()
+    });
+  } catch (error) {
+    return res.status(503).json({
+      status: 'ERROR',
+      database: 'disconnected',
+      timestamp: new Date().toISOString(),
+      service: 'ADIA Sales API',
+      version: '2.0.0',
+      environment: NODE_ENV
+    });
+  }
 });
 
-// Root endpoint
+// Root metadata endpoint
 app.get('/', (req, res) => {
   res.json({
-    message: 'API Sistema de Ventas - Pupusería',
+    message: 'ADIA v2.0 REST API',
     version: '2.0.0',
-    features: ['Autenticación JWT', 'Multi-tenant', 'Audit Log'],
+    features: ['JWT Authentication', 'Multi-tenant Isolation', 'Audit Log', 'CSV Reports'],
     endpoints: {
       health: '/health',
       auth: '/api/auth',
-      products: '/api/products (protegido)',
-      orders: '/api/orders (protegido)',
-      reports: '/api/reports (protegido)',
-      openDays: '/api/open-days (protegido)'
-    },
-    documentation: 'https://github.com/tu-repo/api-docs'
+      products: '/api/products',
+      orders: '/api/orders',
+      reports: '/api/reports',
+      openDays: '/api/open-days'
+    }
   });
 });
 
-// Rutas de autenticación (públicas)
+// Public auth routes
 app.use('/api/auth', authRoutes);
 
-// Rutas protegidas (requieren autenticación)
+// Protected multi-tenant routes
 app.use('/api/products', requireAuth, productsRoutes);
 app.use('/api/orders', requireAuth, ordersRoutes);
 app.use('/api/reports', requireAuth, reportsRoutes);
 app.use('/api/open-days', requireAuth, openDaysRoutes);
 
-// ============================================
-// MANEJO DE ERRORES
-// ============================================
-
-// Ruta no encontrada
+// 404 handler
 app.use((req, res) => {
-  console.log('❌ Ruta no encontrada:', req.method, req.path);
   res.status(404).json({
     success: false,
     error: 'Ruta no encontrada',
     path: req.path,
-    method: req.method,
-    availableEndpoints: [
-      '/health',
-      '/api/auth/*',
-      '/api/products/*',
-      '/api/orders/*',
-      '/api/reports/*',
-      '/api/open-days/*'
-    ]
+    method: req.method
   });
 });
 
-// Error handler global
+// Global error handler
 app.use((err, req, res, next) => {
-  console.error('❌ ERROR GLOBAL:', err);
+  if (NODE_ENV !== 'test') {
+    console.error('Global error:', err.message);
+  }
 
-  // Error de CORS
   if (err.message && err.message.includes('CORS')) {
     return res.status(403).json({
       success: false,
@@ -176,7 +157,6 @@ app.use((err, req, res, next) => {
     });
   }
 
-  // Error de base de datos - Foreign key violation
   if (err.code === '23503') {
     return res.status(400).json({
       success: false,
@@ -185,7 +165,6 @@ app.use((err, req, res, next) => {
     });
   }
 
-  // Error de base de datos - Unique violation
   if (err.code === '23505') {
     return res.status(409).json({
       success: false,
@@ -194,7 +173,6 @@ app.use((err, req, res, next) => {
     });
   }
 
-  // Error de validación
   if (err.name === 'ValidationError') {
     return res.status(400).json({
       success: false,
@@ -203,158 +181,82 @@ app.use((err, req, res, next) => {
     });
   }
 
-  // Error de JWT
   if (err.name === 'JsonWebTokenError') {
     return res.status(401).json({
       success: false,
-      error: 'Token inválido',
-      message: 'Por favor, inicia sesión nuevamente'
+      error: 'Token inválido'
     });
   }
 
   if (err.name === 'TokenExpiredError') {
     return res.status(401).json({
       success: false,
-      error: 'Token expirado',
-      message: 'Por favor, inicia sesión nuevamente'
+      error: 'Token expirado'
     });
   }
 
-  // Error genérico
   const statusCode = err.status || err.statusCode || 500;
   const errorResponse = {
     success: false,
-    error: err.message || 'Error interno del servidor',
+    error: statusCode >= 500 && NODE_ENV === 'production'
+      ? 'Error interno del servidor'
+      : (err.message || 'Error interno del servidor'),
     timestamp: new Date().toISOString()
   };
 
-  // En desarrollo, incluir stack trace
   if (NODE_ENV === 'development') {
     errorResponse.stack = err.stack;
-    errorResponse.details = err;
   }
 
   res.status(statusCode).json(errorResponse);
 });
 
-// ============================================
-// INICIAR SERVIDOR
-// ============================================
+let serverInstance = null;
 
-// Verificar conexión a base de datos antes de iniciar
-db.query('SELECT NOW(), version()')
-  .then((result) => {
-    console.log('✅ Conexión a base de datos establecida');
-    console.log('📊 PostgreSQL version:', result.rows[0].version.split(' ')[0], result.rows[0].version.split(' ')[1]);
-    console.log('⏰ Database time:', result.rows[0].now);
-
-    app.listen(PORT, () => {
-      console.log('');
-      console.log('===========================================');
-      console.log('✅ SERVIDOR INICIADO EXITOSAMENTE');
-      console.log('===========================================');
-      console.log('🌐 API disponible en: http://localhost:' + PORT);
-      console.log('📍 Ambiente:', NODE_ENV);
-      console.log('🔐 JWT Secret:', process.env.JWT_SECRET ? '✅ Configurado' : '❌ NO CONFIGURADO');
-      console.log('💾 Database:', process.env.DATABASE_URL ? '✅ Conectada' : '❌ NO CONFIGURADA');
-      console.log('');
-      console.log('📡 Endpoints disponibles:');
-      console.log('   GET  /health                - Health check');
-      console.log('   POST /api/auth/register     - Registro');
-      console.log('   POST /api/auth/login        - Login');
-      console.log('   GET  /api/products          - Listar productos');
-      console.log('   POST /api/products          - Crear producto');
-      console.log('   GET  /api/orders            - Listar órdenes');
-      console.log('   POST /api/orders            - Crear orden');
-      console.log('   GET  /api/reports/daily/:date - Reporte diario');
-      console.log('===========================================');
-      console.log('');
-
-      if (!process.env.JWT_SECRET) {
-        console.warn('⚠️  ADVERTENCIA: JWT_SECRET no está configurado');
-        console.warn('   Configura JWT_SECRET en tu archivo .env');
-      }
-
-      if (!process.env.DATABASE_URL) {
-        console.warn('⚠️  ADVERTENCIA: DATABASE_URL no está configurado');
-        console.warn('   Configura DATABASE_URL en tu archivo .env');
-      }
-    });
-  })
-  .catch(err => {
-    console.error('');
-    console.error('===========================================');
-    console.error('❌ ERROR: No se pudo conectar a la base de datos');
-    console.error('===========================================');
-    console.error('Detalles del error:', err.message);
-    console.error('');
-    console.error('Verifica:');
-    console.error('1. PostgreSQL está corriendo');
-    console.error('2. DATABASE_URL está configurada correctamente en .env');
-    console.error('3. Las credenciales de base de datos son correctas');
-    console.error('4. La base de datos existe y es accesible');
-    console.error('===========================================');
-    console.error('');
-    process.exit(1);
-  });
-
-// ============================================
-// MANEJO DE SEÑALES DE TERMINACIÓN
-// ============================================
-
-// Graceful shutdown
-const gracefulShutdown = (signal) => {
-  console.log('');
-  console.log(`⚠️  ${signal} recibido, cerrando servidor...`);
-
-  // Cerrar pool de base de datos
-  db.end(() => {
-    console.log('✅ Pool de base de datos cerrado');
-    console.log('👋 Servidor cerrado exitosamente');
-    process.exit(0);
-  });
-
-  // Forzar cierre después de 10 segundos
-  setTimeout(() => {
-    console.error('❌ Cierre forzado después de timeout');
+const gracefulShutdown = async (signal) => {
+  console.log(`${signal} received, shutting down gracefully...`);
+  const forceTimer = setTimeout(() => {
+    console.error('Forced shutdown after timeout');
     process.exit(1);
   }, 10000);
+  forceTimer.unref();
+
+  try {
+    if (serverInstance) {
+      await new Promise((resolve) => serverInstance.close(resolve));
+    }
+    await db.end();
+    clearTimeout(forceTimer);
+    console.log('Database pool closed cleanly.');
+    process.exit(0);
+  } catch (err) {
+    console.error('Error during shutdown:', err.message);
+    process.exit(1);
+  }
 };
 
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+const startServer = async () => {
+  try {
+    const result = await db.query('SELECT NOW()');
+    console.log('Database connection established at:', result.rows[0].now);
 
-// Manejar excepciones no capturadas
-process.on('uncaughtException', (err) => {
-  console.error('');
-  console.error('===========================================');
-  console.error('❌ EXCEPCIÓN NO CAPTURADA');
-  console.error('===========================================');
-  console.error('Error:', err);
-  console.error('Stack:', err.stack);
-  console.error('===========================================');
-  console.error('');
+    serverInstance = app.listen(PORT, () => {
+      console.log(`ADIA v2.0 API listening on http://localhost:${PORT} (${NODE_ENV})`);
+    });
 
-  // En producción, cerrar el servidor
-  if (NODE_ENV === 'production') {
-    gracefulShutdown('UNCAUGHT_EXCEPTION');
+    process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+    process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+    return serverInstance;
+  } catch (err) {
+    console.error('Failed to connect to database on startup:', err.message);
+    process.exit(1);
   }
-});
+};
 
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('');
-  console.error('===========================================');
-  console.error('❌ PROMESA RECHAZADA NO MANEJADA');
-  console.error('===========================================');
-  console.error('Razón:', reason);
-  console.error('Promesa:', promise);
-  console.error('===========================================');
-  console.error('');
-
-  // En producción, cerrar el servidor
-  if (NODE_ENV === 'production') {
-    gracefulShutdown('UNHANDLED_REJECTION');
-  }
-});
+if (require.main === module) {
+  startServer();
+}
 
 module.exports = app;
+module.exports.startServer = startServer;

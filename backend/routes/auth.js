@@ -1,27 +1,15 @@
-///**
-// * ============================================
-// * RUTAS DE AUTENTICACIÓN
-// * ============================================
-// * Archivo: routes/auth.js
-// * Propósito: Manejo de registro, login, logout y recuperación de contraseña
-// * 
-// * Endpoints:
-// * POST   /api/auth/register        - Registrar nuevo usuario
-// * POST   /api/auth/login           - Iniciar sesión
-// * POST   /api/auth/logout          - Cerrar sesión
-// * POST   /api/auth/refresh         - Refrescar token
-// * GET    /api/auth/me              - Obtener usuario actual
-// * POST   /api/auth/forgot-password - Solicitar reset de contraseña
-// * POST   /api/auth/reset-password  - Resetear contraseña con token
-// * PUT    /api/auth/update-profile  - Actualizar perfil
-// **/
+/**
+ * ============================================
+ * AUTHENTICATION ROUTES
+ * ============================================
+ */
 
 const express = require('express');
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const db = require('../config/database');
 const {
-  generateToken,
+  generateAccessToken,
   generateRefreshToken,
   verifyRefreshToken,
   generateRememberToken,
@@ -34,47 +22,44 @@ const {
 const router = express.Router();
 
 const BCRYPT_ROUNDS = 12;
+const REMEMBER_TOKEN_TTL_DAYS = 30;
+const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
+const hashToken = (rawToken) =>
+  crypto.createHash('sha256').update(String(rawToken)).digest('hex');
+
+const normalizeEmail = (email) =>
+  typeof email === 'string' ? email.trim().toLowerCase() : '';
 
 /**
  * POST /api/auth/register
- * Registrar nuevo usuario
- * 
- * Body:
- * - email: string (requerido)
- * - password: string (requerido, mínimo 8 caracteres)
- * - businessName: string (requerido)
- * - rememberMe: boolean (opcional)
  */
-router.post('/register', async (req, res) => {
+router.post('/register', rateLimitLogin(), async (req, res) => {
   const client = await db.connect();
 
   try {
     const { email, password, businessName, rememberMe } = req.body;
+    const normalizedEmail = normalizeEmail(email);
 
-    // Validaciones
-    if (!email || !password || !businessName) {
+    if (!normalizedEmail || !password || !businessName) {
       return res.status(400).json({
         error: 'Email, contraseña y nombre del negocio son requeridos'
       });
     }
 
-    // Validar formato de email
-    const emailRegex = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
-    if (!emailRegex.test(email)) {
+    if (!EMAIL_REGEX.test(normalizedEmail)) {
       return res.status(400).json({
         error: 'Formato de email inválido'
       });
     }
 
-    // Validar longitud de contraseña
-    if (password.length < 8) {
+    if (typeof password !== 'string' || password.length < 8) {
       return res.status(400).json({
         error: 'La contraseña debe tener al menos 8 caracteres'
       });
     }
 
-    // Validar que el negocio tenga nombre
-    if (businessName.trim().length < 2) {
+    if (typeof businessName !== 'string' || businessName.trim().length < 2) {
       return res.status(400).json({
         error: 'El nombre del negocio debe tener al menos 2 caracteres'
       });
@@ -82,10 +67,9 @@ router.post('/register', async (req, res) => {
 
     await client.query('BEGIN');
 
-    // Verificar si el email ya existe
     const existingUser = await client.query(
       'SELECT id FROM users WHERE email = $1',
-      [email.toLowerCase()]
+      [normalizedEmail]
     );
 
     if (existingUser.rows.length > 0) {
@@ -95,36 +79,38 @@ router.post('/register', async (req, res) => {
       });
     }
 
-    // Hash de la contraseña
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-
-    // Generar remember token si se solicitó
     const rememberToken = rememberMe ? generateRememberToken() : null;
+    const rememberTokenHash = rememberToken ? hashToken(rememberToken) : null;
+    const rememberExpiresAt = rememberToken
+      ? new Date(Date.now() + REMEMBER_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
+      : null;
 
-    // Crear usuario
+    const trialDays = Number(process.env.TRIAL_PERIOD_DAYS) || 14;
+    const trialEndsAt = new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000);
+
     const result = await client.query(
-      `INSERT INTO users (email, password_hash, business_name, remember_token, last_login_at)
-       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+      `INSERT INTO users (email, password_hash, business_name, remember_token, remember_token_expires_at, trial_ends_at, last_login_at)
+       VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
        RETURNING id, email, business_name, created_at, trial_ends_at`,
-      [email.toLowerCase(), passwordHash, businessName.trim(), rememberToken]
+      [
+        normalizedEmail,
+        passwordHash,
+        businessName.trim(),
+        rememberTokenHash,
+        rememberExpiresAt,
+        trialEndsAt
+      ]
     );
 
     const user = result.rows[0];
-
-    // Generar tokens JWT
-    const accessToken = generateToken(user.id);
+    const accessToken = generateAccessToken(user.id, user.email);
     const refreshToken = generateRefreshToken(user.id);
 
-    // Registrar en audit log
     await client.query(
       `INSERT INTO audit_logs (user_id, action, ip_address, user_agent)
        VALUES ($1, $2, $3, $4)`,
-      [
-        user.id,
-        'REGISTER',
-        req.ip || req.connection.remoteAddress,
-        req.get('user-agent')
-      ]
+      [user.id, 'REGISTER', req.ip || null, req.get('user-agent') || null]
     );
 
     await client.query('COMMIT');
@@ -144,10 +130,13 @@ router.post('/register', async (req, res) => {
         rememberToken
       }
     });
-
   } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('Error en registro:', error);
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {
+      // Ignore rollback failure
+    }
+    console.error('Error in register:', error.message);
     res.status(500).json({
       error: 'Error al registrar usuario'
     });
@@ -158,29 +147,22 @@ router.post('/register', async (req, res) => {
 
 /**
  * POST /api/auth/login
- * Iniciar sesión
- * 
- * Body:
- * - email: string (requerido)
- * - password: string (requerido)
- * - rememberMe: boolean (opcional)
  */
 router.post('/login', rateLimitLogin(), async (req, res) => {
   try {
     const { email, password, rememberMe } = req.body;
+    const normalizedEmail = normalizeEmail(email);
 
-    // Validaciones
-    if (!email || !password) {
+    if (!normalizedEmail || !password) {
       return res.status(400).json({
         error: 'Email y contraseña son requeridos'
       });
     }
 
-    // Buscar usuario
     const result = await db.query(
       `SELECT id, email, password_hash, business_name, is_active, trial_ends_at
        FROM users WHERE email = $1`,
-      [email.toLowerCase()]
+      [normalizedEmail]
     );
 
     if (result.rows.length === 0) {
@@ -192,7 +174,6 @@ router.post('/login', rateLimitLogin(), async (req, res) => {
 
     const user = result.rows[0];
 
-    // Verificar cuenta activa
     if (!user.is_active) {
       return res.status(403).json({
         error: 'Cuenta desactivada. Contacta al administrador.',
@@ -200,7 +181,6 @@ router.post('/login', rateLimitLogin(), async (req, res) => {
       });
     }
 
-    // Verificar contraseña
     const passwordMatch = await bcrypt.compare(password, user.password_hash);
 
     if (!passwordMatch) {
@@ -210,39 +190,31 @@ router.post('/login', rateLimitLogin(), async (req, res) => {
       });
     }
 
-    // Limpiar intentos de login fallidos
-    clearLoginAttempts(email);
+    clearLoginAttempts(req.ip, normalizedEmail);
 
-    // Generar remember token si se solicitó
     let rememberToken = null;
     if (rememberMe) {
       rememberToken = generateRememberToken();
+      const rememberTokenHash = hashToken(rememberToken);
+      const expiresAt = new Date(Date.now() + REMEMBER_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
       await db.query(
-        'UPDATE users SET remember_token = $1 WHERE id = $2',
-        [rememberToken, user.id]
+        'UPDATE users SET remember_token = $1, remember_token_expires_at = $2 WHERE id = $3',
+        [rememberTokenHash, expiresAt, user.id]
       );
     }
 
-    // Actualizar last_login_at
     await db.query(
       'UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = $1',
       [user.id]
     );
 
-    // Generar tokens JWT
-    const accessToken = generateToken(user.id);
+    const accessToken = generateAccessToken(user.id, user.email);
     const refreshToken = generateRefreshToken(user.id);
 
-    // Registrar en audit log
     await db.query(
       `INSERT INTO audit_logs (user_id, action, ip_address, user_agent)
        VALUES ($1, $2, $3, $4)`,
-      [
-        user.id,
-        'LOGIN',
-        req.ip || req.connection.remoteAddress,
-        req.get('user-agent')
-      ]
+      [user.id, 'LOGIN', req.ip || null, req.get('user-agent') || null]
     );
 
     res.json({
@@ -259,9 +231,8 @@ router.post('/login', rateLimitLogin(), async (req, res) => {
         rememberToken
       }
     });
-
   } catch (error) {
-    console.error('Error en login:', error);
+    console.error('Error in login:', error.message);
     res.status(500).json({
       error: 'Error al iniciar sesión'
     });
@@ -270,25 +241,19 @@ router.post('/login', rateLimitLogin(), async (req, res) => {
 
 /**
  * POST /api/auth/logout
- * Cerrar sesión
- * Requiere autenticación
  */
 router.post('/logout', requireAuth, logAudit('LOGOUT'), async (req, res) => {
   try {
-    const userId = req.user.id;
-
-    // Limpiar remember token
     await db.query(
-      'UPDATE users SET remember_token = NULL WHERE id = $1',
-      [userId]
+      'UPDATE users SET remember_token = NULL, remember_token_expires_at = NULL WHERE id = $1',
+      [req.user.id]
     );
 
     res.json({
       message: 'Sesión cerrada exitosamente'
     });
-
   } catch (error) {
-    console.error('Error en logout:', error);
+    console.error('Error in logout:', error.message);
     res.status(500).json({
       error: 'Error al cerrar sesión'
     });
@@ -297,10 +262,6 @@ router.post('/logout', requireAuth, logAudit('LOGOUT'), async (req, res) => {
 
 /**
  * POST /api/auth/refresh
- * Refrescar token de acceso usando refresh token
- * 
- * Body:
- * - refreshToken: string (requerido)
  */
 router.post('/refresh', async (req, res) => {
   try {
@@ -312,7 +273,6 @@ router.post('/refresh', async (req, res) => {
       });
     }
 
-    // Verificar refresh token
     const userId = verifyRefreshToken(refreshToken);
 
     if (!userId) {
@@ -322,9 +282,8 @@ router.post('/refresh', async (req, res) => {
       });
     }
 
-    // Verificar que el usuario existe y está activo
     const result = await db.query(
-      'SELECT id, is_active FROM users WHERE id = $1',
+      'SELECT id, email, is_active FROM users WHERE id = $1',
       [userId]
     );
 
@@ -335,15 +294,14 @@ router.post('/refresh', async (req, res) => {
       });
     }
 
-    // Generar nuevo access token
-    const newAccessToken = generateToken(userId);
+    const user = result.rows[0];
+    const newAccessToken = generateAccessToken(user.id, user.email);
 
     res.json({
       accessToken: newAccessToken
     });
-
   } catch (error) {
-    console.error('Error en refresh:', error);
+    console.error('Error in refresh:', error.message);
     res.status(500).json({
       error: 'Error al refrescar token'
     });
@@ -352,12 +310,8 @@ router.post('/refresh', async (req, res) => {
 
 /**
  * POST /api/auth/login-with-remember
- * Iniciar sesión con remember token
- * 
- * Body:
- * - rememberToken: string (requerido)
  */
-router.post('/login-with-remember', async (req, res) => {
+router.post('/login-with-remember', rateLimitLogin(), async (req, res) => {
   try {
     const { rememberToken } = req.body;
 
@@ -367,21 +321,34 @@ router.post('/login-with-remember', async (req, res) => {
       });
     }
 
-    // Buscar usuario por remember token
+    const tokenHash = hashToken(rememberToken);
+
     const result = await db.query(
-      `SELECT id, email, business_name, is_active, trial_ends_at
-       FROM users WHERE remember_token = $1`,
-      [rememberToken]
+      `SELECT id, email, business_name, is_active, trial_ends_at, remember_token_expires_at
+       FROM users
+       WHERE remember_token = $1
+         AND (remember_token_expires_at IS NULL OR remember_token_expires_at > CURRENT_TIMESTAMP)`,
+      [tokenHash]
     );
 
     if (result.rows.length === 0) {
       return res.status(401).json({
-        error: 'Token inválido',
+        error: 'Token inválido o expirado',
         code: 'INVALID_REMEMBER_TOKEN'
       });
     }
 
     const user = result.rows[0];
+
+    if (
+      user.remember_token_expires_at &&
+      new Date(user.remember_token_expires_at) <= new Date()
+    ) {
+      return res.status(401).json({
+        error: 'Token expirado',
+        code: 'INVALID_REMEMBER_TOKEN'
+      });
+    }
 
     if (!user.is_active) {
       return res.status(403).json({
@@ -390,26 +357,18 @@ router.post('/login-with-remember', async (req, res) => {
       });
     }
 
-    // Actualizar last_login_at
     await db.query(
       'UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = $1',
       [user.id]
     );
 
-    // Generar tokens JWT
-    const accessToken = generateToken(user.id);
+    const accessToken = generateAccessToken(user.id, user.email);
     const refreshToken = generateRefreshToken(user.id);
 
-    // Registrar en audit log
     await db.query(
       `INSERT INTO audit_logs (user_id, action, ip_address, user_agent)
        VALUES ($1, $2, $3, $4)`,
-      [
-        user.id,
-        'LOGIN_REMEMBER',
-        req.ip || req.connection.remoteAddress,
-        req.get('user-agent')
-      ]
+      [user.id, 'LOGIN_REMEMBER', req.ip || null, req.get('user-agent') || null]
     );
 
     res.json({
@@ -426,9 +385,8 @@ router.post('/login-with-remember', async (req, res) => {
         rememberToken
       }
     });
-
   } catch (error) {
-    console.error('Error en login-with-remember:', error);
+    console.error('Error in login-with-remember:', error.message);
     res.status(500).json({
       error: 'Error al restaurar sesión'
     });
@@ -437,17 +395,13 @@ router.post('/login-with-remember', async (req, res) => {
 
 /**
  * GET /api/auth/me
- * Obtener información del usuario autenticado
- * Requiere autenticación
  */
 router.get('/me', requireAuth, async (req, res) => {
   try {
-    const userId = req.user.id;
-
     const result = await db.query(
       `SELECT id, email, business_name, created_at, last_login_at, trial_ends_at, is_active
        FROM users WHERE id = $1`,
-      [userId]
+      [req.user.id]
     );
 
     if (result.rows.length === 0) {
@@ -457,6 +411,7 @@ router.get('/me', requireAuth, async (req, res) => {
     }
 
     const user = result.rows[0];
+    const trialExpired = Boolean(user.trial_ends_at && new Date(user.trial_ends_at) < new Date());
 
     res.json({
       user: {
@@ -466,12 +421,12 @@ router.get('/me', requireAuth, async (req, res) => {
         createdAt: user.created_at,
         lastLoginAt: user.last_login_at,
         trialEndsAt: user.trial_ends_at,
+        trialExpired,
         isActive: user.is_active
       }
     });
-
   } catch (error) {
-    console.error('Error en /me:', error);
+    console.error('Error in /me:', error.message);
     res.status(500).json({
       error: 'Error al obtener información del usuario'
     });
@@ -480,20 +435,12 @@ router.get('/me', requireAuth, async (req, res) => {
 
 /**
  * PUT /api/auth/update-profile
- * Actualizar perfil del usuario
- * Requiere autenticación
- * 
- * Body:
- * - businessName: string (opcional)
- * - currentPassword: string (requerido si se cambia password)
- * - newPassword: string (opcional)
  */
 router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (req, res) => {
   try {
     const userId = req.user.id;
     const { businessName, currentPassword, newPassword } = req.body;
 
-    // Validaciones
     if (!businessName && !newPassword) {
       return res.status(400).json({
         error: 'Debe proporcionar al menos un campo para actualizar'
@@ -504,18 +451,16 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
     const values = [];
     let paramCounter = 1;
 
-    // Actualizar nombre del negocio
-    if (businessName) {
-      if (businessName.trim().length < 2) {
+    if (businessName !== undefined) {
+      if (typeof businessName !== 'string' || businessName.trim().length < 2) {
         return res.status(400).json({
           error: 'El nombre del negocio debe tener al menos 2 caracteres'
         });
       }
-      updates.push(`business_name = ${paramCounter++}`);
+      updates.push(`business_name = $${paramCounter++}`);
       values.push(businessName.trim());
     }
 
-    // Actualizar contraseña
     if (newPassword) {
       if (!currentPassword) {
         return res.status(400).json({
@@ -523,17 +468,22 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
         });
       }
 
-      if (newPassword.length < 8) {
+      if (typeof newPassword !== 'string' || newPassword.length < 8) {
         return res.status(400).json({
           error: 'La nueva contraseña debe tener al menos 8 caracteres'
         });
       }
 
-      // Verificar contraseña actual
       const userResult = await db.query(
         'SELECT password_hash FROM users WHERE id = $1',
         [userId]
       );
+
+      if (userResult.rows.length === 0) {
+        return res.status(404).json({
+          error: 'Usuario no encontrado'
+        });
+      }
 
       const passwordMatch = await bcrypt.compare(
         currentPassword,
@@ -546,20 +496,17 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
         });
       }
 
-      // Hash de la nueva contraseña
       const newPasswordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
-      updates.push(`password_hash = ${paramCounter++}`);
+      updates.push(`password_hash = $${paramCounter++}`);
       values.push(newPasswordHash);
     }
 
-    // Agregar user_id al final
     values.push(userId);
 
-    // Ejecutar actualización
     const query = `
-      UPDATE users 
+      UPDATE users
       SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ${paramCounter}
+      WHERE id = $${paramCounter}
       RETURNING id, email, business_name
     `;
 
@@ -573,9 +520,8 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
         businessName: result.rows[0].business_name
       }
     });
-
   } catch (error) {
-    console.error('Error en update-profile:', error);
+    console.error('Error in update-profile:', error.message);
     res.status(500).json({
       error: 'Error al actualizar perfil'
     });
@@ -584,28 +530,22 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
 
 /**
  * POST /api/auth/forgot-password
- * Solicitar reset de contraseña
- * 
- * Body:
- * - email: string (requerido)
  */
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', rateLimitLogin(), async (req, res) => {
   try {
-    const { email } = req.body;
+    const normalizedEmail = normalizeEmail(req.body?.email);
 
-    if (!email) {
+    if (!normalizedEmail) {
       return res.status(400).json({
         error: 'Email requerido'
       });
     }
 
-    // Buscar usuario
     const userResult = await db.query(
       'SELECT id FROM users WHERE email = $1 AND is_active = true',
-      [email.toLowerCase()]
+      [normalizedEmail]
     );
 
-    // Por seguridad, siempre responder con éxito incluso si el email no existe
     if (userResult.rows.length === 0) {
       return res.json({
         message: 'Si el email existe, recibirás instrucciones para resetear tu contraseña'
@@ -613,37 +553,28 @@ router.post('/forgot-password', async (req, res) => {
     }
 
     const userId = userResult.rows[0].id;
-
-    // Generar token de reset (válido por 1 hora)
     const resetToken = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hora
+    const resetTokenHash = hashToken(resetToken);
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
 
-    // Guardar token
     await db.query(
       `INSERT INTO password_resets (user_id, token, expires_at)
        VALUES ($1, $2, $3)`,
-      [userId, resetToken, expiresAt]
+      [userId, resetTokenHash, expiresAt]
     );
 
-    // TODO: Enviar email con el token
-    // Por ahora, solo registrar en audit log
     await db.query(
-      `INSERT INTO audit_logs (user_id, action, new_values)
-       VALUES ($1, $2, $3)`,
-      [userId, 'PASSWORD_RESET_REQUESTED', JSON.stringify({ token: resetToken })]
+      `INSERT INTO audit_logs (user_id, action, ip_address, user_agent)
+       VALUES ($1, $2, $3, $4)`,
+      [userId, 'PASSWORD_RESET_REQUESTED', req.ip || null, req.get('user-agent') || null]
     );
-
-    console.log('Reset token generado:', resetToken);
-    console.log('Email:', email);
 
     res.json({
       message: 'Si el email existe, recibirás instrucciones para resetear tu contraseña',
-      // SOLO PARA DESARROLLO: Remover en producción
-      ...(process.env.NODE_ENV === 'development' && { resetToken })
+      ...(process.env.NODE_ENV === 'test' && { resetToken })
     });
-
   } catch (error) {
-    console.error('Error en forgot-password:', error);
+    console.error('Error in forgot-password:', error.message);
     res.status(500).json({
       error: 'Error al procesar solicitud'
     });
@@ -652,11 +583,6 @@ router.post('/forgot-password', async (req, res) => {
 
 /**
  * POST /api/auth/reset-password
- * Resetear contraseña con token
- * 
- * Body:
- * - token: string (requerido)
- * - newPassword: string (requerido)
  */
 router.post('/reset-password', async (req, res) => {
   const client = await db.connect();
@@ -670,23 +596,24 @@ router.post('/reset-password', async (req, res) => {
       });
     }
 
-    if (newPassword.length < 8) {
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
       return res.status(400).json({
         error: 'La contraseña debe tener al menos 8 caracteres'
       });
     }
 
+    const tokenHash = hashToken(token);
+
     await client.query('BEGIN');
 
-    // Buscar token válido
     const tokenResult = await client.query(
       `SELECT pr.id, pr.user_id, u.email
        FROM password_resets pr
        JOIN users u ON u.id = pr.user_id
-       WHERE pr.token = $1 
+       WHERE pr.token = $1
          AND pr.expires_at > CURRENT_TIMESTAMP
          AND pr.used_at IS NULL`,
-      [token]
+      [tokenHash]
     );
 
     if (tokenResult.rows.length === 0) {
@@ -697,34 +624,23 @@ router.post('/reset-password', async (req, res) => {
       });
     }
 
-    const { id: resetId, user_id: userId, email } = tokenResult.rows[0];
-
-    // Hash de la nueva contraseña
+    const { id: resetId, user_id: userId } = tokenResult.rows[0];
     const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
 
-    // Actualizar contraseña
     await client.query(
-      'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      'UPDATE users SET password_hash = $1, remember_token = NULL, remember_token_expires_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
       [passwordHash, userId]
     );
 
-    // Marcar token como usado
     await client.query(
       'UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE id = $1',
       [resetId]
     );
 
-    // Invalidar remember tokens
     await client.query(
-      'UPDATE users SET remember_token = NULL WHERE id = $1',
-      [userId]
-    );
-
-    // Registrar en audit log
-    await client.query(
-      `INSERT INTO audit_logs (user_id, action)
-       VALUES ($1, $2)`,
-      [userId, 'PASSWORD_RESET_COMPLETED']
+      `INSERT INTO audit_logs (user_id, action, ip_address, user_agent)
+       VALUES ($1, $2, $3, $4)`,
+      [userId, 'PASSWORD_RESET_COMPLETED', req.ip || null, req.get('user-agent') || null]
     );
 
     await client.query('COMMIT');
@@ -732,10 +648,13 @@ router.post('/reset-password', async (req, res) => {
     res.json({
       message: 'Contraseña actualizada exitosamente'
     });
-
   } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('Error en reset-password:', error);
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {
+      // Ignore rollback failure
+    }
+    console.error('Error in reset-password:', error.message);
     res.status(500).json({
       error: 'Error al resetear contraseña'
     });
