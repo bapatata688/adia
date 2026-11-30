@@ -1,0 +1,28 @@
+# Environment files
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Dependencies
+node_modules/
+
+# Build and coverage artifacts
+build/
+dist/
+coverage/
+
+# Backups and logs
+*.bak
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local/private docs (not tracked)
+USER_ACTION_GUIDE.md
+specs/ROADMAP_LAKEHOUSE.md
