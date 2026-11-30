@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: adia-backend
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_SSL
+        value: "true"
+      - key: TIMEZONE
+        value: America/El_Salvador
+      - key: TRIAL_PERIOD_DAYS
+        value: "14"
+      - key: ENFORCE_TRIAL
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: adia-db
+          property: connectionString
+
+databases:
+  - name: adia-db
+    plan: free
+    databaseName: adia
+    user: adia_user

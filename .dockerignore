@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+backend/node_modules
+frontend/node_modules
+frontend/build
+.env
+.env.*
+backend/.env
+frontend/.env
+*.log
+*.bak
+coverage
+specs
+USER_ACTION_GUIDE.md
