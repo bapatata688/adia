@@ -1,15 +1,11 @@
-/**
- * ============================================
- * GRÁFICOS MENSUALES - NUEVO COMPONENTE
- * ============================================
- * Visualización de datos con gráficos interactivos
- * 
- * INSTALACIÓN NECESARIA:
- * npm install recharts
- */
-
 import { useState, useEffect, useCallback } from 'react';
 import { reportsAPI } from '../services/api';
+import { useLanguage } from '../i18n/LanguageContext';
+import {
+  formatDayNumber,
+  getMonthDateRange,
+  normalizeDateString
+} from '../utils/dateUtils';
 import {
   BarChart,
   Bar,
@@ -30,7 +26,8 @@ import {
   BarChart3,
   PieChart as PieChartIcon,
   ArrowLeft,
-  Calendar,
+  ChevronLeft,
+  ChevronRight,
   DollarSign,
   Package,
   AlertCircle,
@@ -38,16 +35,13 @@ import {
 } from 'lucide-react';
 
 function MonthlyCharts({ onNavigate }) {
-  const [chartType, setChartType] = useState('ingresos'); // 'ingresos', 'productos', 'top5'
-  const [viewType, setViewType] = useState('bar'); // 'bar', 'line', 'pie'
+  const { t, lang } = useLanguage();
+  const [chartType, setChartType] = useState('ingresos');
+  const [viewType, setViewType] = useState('bar');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(new Date());
-
-  useEffect(() => {
-    loadMonthlyData();
-  }, [selectedMonth]);
 
   const loadMonthlyData = useCallback(async () => {
     try {
@@ -56,24 +50,20 @@ function MonthlyCharts({ onNavigate }) {
 
       const year = selectedMonth.getFullYear();
       const month = selectedMonth.getMonth();
-
-      const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-      const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
-
-      console.log('📊 Cargando datos mensuales:', startDate, 'a', endDate);
+      const { startDate, endDate } = getMonthDateRange(year, month);
 
       const response = await reportsAPI.getSummary(startDate, endDate);
-      console.log('✅ Datos recibidos:', response.data);
-
       setData(response.data.data);
-
     } catch (err) {
       setError(err.message);
-      console.error('❌ Error:', err);
     } finally {
       setLoading(false);
     }
   }, [selectedMonth]);
+
+  useEffect(() => {
+    loadMonthlyData();
+  }, [loadMonthlyData]);
 
   const goToPreviousMonth = () => {
     setSelectedMonth(new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() - 1, 1));
@@ -83,28 +73,75 @@ function MonthlyCharts({ onNavigate }) {
     setSelectedMonth(new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 1));
   };
 
-  // Preparar datos según el tipo de gráfico
   const prepareChartData = () => {
-    if (!data || !data.daily_sales) return [];
+    if (!data) return [];
 
     if (chartType === 'ingresos') {
-      return data.daily_sales.map(day => ({
-        fecha: new Date(day.business_day).getDate(),
-        ventas: parseFloat(day.sales),
-        pedidos: parseInt(day.orders)
+      const sorted = [...(data.daily_sales || [])].sort((a, b) =>
+        normalizeDateString(a.business_day).localeCompare(normalizeDateString(b.business_day))
+      );
+      return sorted.map((day) => ({
+        label: String(formatDayNumber(day.business_day)),
+        rawDate: normalizeDateString(day.business_day),
+        ventas: Number.parseFloat(day.sales ?? 0),
+        secondary: Number.parseInt(day.orders ?? 0, 10)
       }));
     }
 
-    // Para top 5 productos, necesitarías hacer queries adicionales
-    // Por ahora retornamos datos de ejemplo
-    return [];
+    if (chartType === 'productos') {
+      return (data.products_breakdown || []).map((item) => ({
+        label: item.masa ? `${item.name} (${item.masa})` : item.name,
+        ventas: Number.parseFloat(item.total ?? 0),
+        secondary: Number.parseInt(item.quantity ?? 0, 10)
+      }));
+    }
+
+    return (data.top_products || []).map((item) => ({
+      label: item.name,
+      ventas: Number.parseFloat(item.total ?? 0),
+      secondary: Number.parseInt(item.quantity ?? 0, 10)
+    }));
   };
 
   const chartData = prepareChartData();
+  const secondarySeriesName =
+    chartType === 'ingresos' ? t('monthlyCharts.ordersLabel') : t('monthlyCharts.quantityLabel');
 
-  const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
+  const handleExportChartCsv = () => {
+    if (!chartData.length) return;
 
-  const monthName = selectedMonth.toLocaleDateString('es-SV', {
+    const firstCol = chartType === 'ingresos' ? 'Fecha' : 'Producto';
+    const headers = [firstCol, t('monthlyCharts.salesLabel'), secondarySeriesName];
+    const escapeCell = (v) => {
+      let s = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return /[",\n\r]/.test(s) || s.startsWith("'") ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+
+    const rows = chartData.map((row) =>
+      [
+        escapeCell(row.rawDate || row.label),
+        Number(row.ventas).toFixed(2),
+        row.secondary
+      ].join(',')
+    );
+
+    const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const ym = `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, '0')}`;
+    link.href = url;
+    link.setAttribute('download', `adia_${chartType}_${ym}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  };
+
+  const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
+
+  const monthName = selectedMonth.toLocaleDateString(lang === 'en' ? 'en-US' : 'es-SV', {
     month: 'long',
     year: 'numeric'
   });
@@ -114,36 +151,34 @@ function MonthlyCharts({ onNavigate }) {
       <div className="flex items-center justify-center py-12">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-4 border-blue-200 border-t-blue-600 mx-auto"></div>
-          <p className="mt-4 text-gray-600 text-sm">Cargando gráficos...</p>
+          <p className="mt-4 text-gray-600 text-sm">{t('monthlyCharts.loading')}</p>
         </div>
       </div>
     );
   }
 
-  const totalSales = data?.totals?.total_sales || 0;
-  const totalOrders = data?.totals?.total_orders || 0;
-  const avgOrder = totalOrders > 0 ? (totalSales / totalOrders).toFixed(2) : 0;
+  const totalSales = Number.parseFloat(data?.totals?.total_sales ?? 0);
+  const totalOrders = Number.parseInt(data?.totals?.total_orders ?? 0, 10);
+  const avgOrder = totalOrders > 0 ? (totalSales / totalOrders).toFixed(2) : '0.00';
 
   return (
     <div className="space-y-4 md:space-y-6 animate-fadeIn px-2 md:px-0">
-      {/* Header */}
       <div className="bg-white rounded-xl shadow-sm border border-blue-50 p-4 md:p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-xl md:text-2xl font-bold text-gray-800 flex items-center">
             <TrendingUp className="w-5 h-5 md:w-6 md:h-6 mr-2 text-blue-600" />
-            Gráficos Mensuales
+            {t('monthlyCharts.title')}
           </h2>
           <button
             onClick={() => onNavigate('dashboard')}
             className="flex items-center space-x-2 text-gray-500 hover:text-gray-700 transition-colors text-sm md:text-base"
           >
             <ArrowLeft className="w-4 h-4 md:w-5 md:h-5" />
-            <span className="hidden sm:inline">Volver</span>
+            <span className="hidden sm:inline">{t('common.back')}</span>
           </button>
         </div>
       </div>
 
-      {/* Error */}
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4">
           <div className="flex items-start space-x-3">
@@ -153,134 +188,134 @@ function MonthlyCharts({ onNavigate }) {
         </div>
       )}
 
-      {/* Controles */}
       <div className="bg-white rounded-xl shadow-sm border border-blue-50 p-4 md:p-6">
-        {/* Selector de Mes */}
         <div className="flex items-center justify-between mb-6">
           <button
             onClick={goToPreviousMonth}
+            aria-label="Previous month"
             className="p-2 hover:bg-blue-50 rounded-lg transition-colors"
           >
-            <Calendar className="w-5 h-5 text-gray-600" />
+            <ChevronLeft className="w-5 h-5 text-gray-600" />
           </button>
 
-          <h3 className="text-lg md:text-xl font-bold text-gray-800 capitalize">
-            {monthName}
-          </h3>
+          <h3 className="text-lg md:text-xl font-bold text-gray-800 capitalize">{monthName}</h3>
 
           <button
             onClick={goToNextMonth}
+            aria-label="Next month"
             className="p-2 hover:bg-blue-50 rounded-lg transition-colors"
           >
-            <Calendar className="w-5 h-5 text-gray-600" />
+            <ChevronRight className="w-5 h-5 text-gray-600" />
           </button>
         </div>
 
-        {/* Tipo de Datos */}
         <div className="mb-4">
           <label className="block text-sm font-medium text-gray-700 mb-2">
-            Tipo de Datos:
+            {t('monthlyCharts.dataType')}
           </label>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
             <button
               onClick={() => setChartType('ingresos')}
-              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${chartType === 'ingresos'
+              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${
+                chartType === 'ingresos'
                   ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
+              }`}
             >
               <DollarSign className="w-4 h-4" />
-              <span className="text-sm">Ingresos</span>
+              <span className="text-sm">{t('monthlyCharts.incomeTab')}</span>
             </button>
 
             <button
               onClick={() => setChartType('productos')}
-              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${chartType === 'productos'
+              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${
+                chartType === 'productos'
                   ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
+              }`}
             >
               <Package className="w-4 h-4" />
-              <span className="text-sm">Productos</span>
+              <span className="text-sm">{t('monthlyCharts.productsTab')}</span>
             </button>
 
             <button
               onClick={() => setChartType('top5')}
-              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 col-span-2 md:col-span-1 ${chartType === 'top5'
+              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 col-span-2 md:col-span-1 ${
+                chartType === 'top5'
                   ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
+              }`}
             >
               <TrendingUp className="w-4 h-4" />
-              <span className="text-sm">Top 5</span>
+              <span className="text-sm">{t('monthlyCharts.top5Tab')}</span>
             </button>
           </div>
         </div>
 
-        {/* Tipo de Visualización */}
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-2">
-            Tipo de Gráfico:
+            {t('monthlyCharts.chartType')}
           </label>
           <div className="grid grid-cols-3 gap-2">
             <button
               onClick={() => setViewType('bar')}
-              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${viewType === 'bar'
+              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${
+                viewType === 'bar'
                   ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
+              }`}
             >
               <BarChart3 className="w-4 h-4" />
-              <span className="text-sm">Barras</span>
+              <span className="text-sm">{t('monthlyCharts.barChart')}</span>
             </button>
 
             <button
               onClick={() => setViewType('line')}
-              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${viewType === 'line'
+              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${
+                viewType === 'line'
                   ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
+              }`}
             >
               <TrendingUp className="w-4 h-4" />
-              <span className="text-sm">Líneas</span>
+              <span className="text-sm">{t('monthlyCharts.lineChart')}</span>
             </button>
 
             <button
               onClick={() => setViewType('pie')}
-              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${viewType === 'pie'
+              className={`py-2 px-4 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2 ${
+                viewType === 'pie'
                   ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
+              }`}
             >
               <PieChartIcon className="w-4 h-4" />
-              <span className="text-sm">Circular</span>
+              <span className="text-sm">{t('monthlyCharts.pieChart')}</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Resumen */}
       <div className="grid grid-cols-3 gap-3 md:gap-4">
         <div className="bg-gradient-to-br from-emerald-500 to-teal-600 text-white rounded-xl shadow-lg p-4 text-center">
           <DollarSign className="w-8 h-8 mx-auto mb-2 opacity-80" />
-          <p className="text-2xl font-bold">${parseFloat(totalSales).toFixed(2)}</p>
-          <p className="text-xs opacity-90 mt-1">Total Ventas</p>
+          <p className="text-2xl font-bold">${totalSales.toFixed(2)}</p>
+          <p className="text-xs opacity-90 mt-1">{t('monthlyCharts.totalSales')}</p>
         </div>
 
         <div className="bg-gradient-to-br from-blue-500 to-cyan-600 text-white rounded-xl shadow-lg p-4 text-center">
           <Package className="w-8 h-8 mx-auto mb-2 opacity-80" />
           <p className="text-2xl font-bold">{totalOrders}</p>
-          <p className="text-xs opacity-90 mt-1">Pedidos</p>
+          <p className="text-xs opacity-90 mt-1">{t('monthlyCharts.orders')}</p>
         </div>
 
         <div className="bg-gradient-to-br from-indigo-500 to-purple-600 text-white rounded-xl shadow-lg p-4 text-center">
           <TrendingUp className="w-8 h-8 mx-auto mb-2 opacity-80" />
           <p className="text-2xl font-bold">${avgOrder}</p>
-          <p className="text-xs opacity-90 mt-1">Promedio</p>
+          <p className="text-xs opacity-90 mt-1">{t('monthlyCharts.average')}</p>
         </div>
       </div>
 
-      {/* Gráfico */}
       {chartData.length > 0 ? (
         <div className="bg-white rounded-xl shadow-lg border border-blue-100 p-4 md:p-6">
           <div className="h-64 md:h-96">
@@ -288,13 +323,12 @@ function MonthlyCharts({ onNavigate }) {
               {viewType === 'bar' && (
                 <BarChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis
-                    dataKey="fecha"
-                    stroke="#6b7280"
-                    style={{ fontSize: '12px' }}
-                  />
+                  <XAxis dataKey="label" stroke="#6b7280" style={{ fontSize: '12px' }} />
+                  <YAxis yAxisId="left" stroke="#3b82f6" style={{ fontSize: '12px' }} />
                   <YAxis
-                    stroke="#6b7280"
+                    yAxisId="right"
+                    orientation="right"
+                    stroke="#10b981"
                     style={{ fontSize: '12px' }}
                   />
                   <Tooltip
@@ -305,21 +339,30 @@ function MonthlyCharts({ onNavigate }) {
                     }}
                   />
                   <Legend />
-                  <Bar dataKey="ventas" fill="#3b82f6" name="Ventas ($)" />
-                  <Bar dataKey="pedidos" fill="#10b981" name="Pedidos" />
+                  <Bar
+                    yAxisId="left"
+                    dataKey="ventas"
+                    fill="#3b82f6"
+                    name={t('monthlyCharts.salesLabel')}
+                  />
+                  <Bar
+                    yAxisId="right"
+                    dataKey="secondary"
+                    fill="#10b981"
+                    name={secondarySeriesName}
+                  />
                 </BarChart>
               )}
 
               {viewType === 'line' && (
                 <LineChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis
-                    dataKey="fecha"
-                    stroke="#6b7280"
-                    style={{ fontSize: '12px' }}
-                  />
+                  <XAxis dataKey="label" stroke="#6b7280" style={{ fontSize: '12px' }} />
+                  <YAxis yAxisId="left" stroke="#3b82f6" style={{ fontSize: '12px' }} />
                   <YAxis
-                    stroke="#6b7280"
+                    yAxisId="right"
+                    orientation="right"
+                    stroke="#10b981"
                     style={{ fontSize: '12px' }}
                   />
                   <Tooltip
@@ -331,19 +374,21 @@ function MonthlyCharts({ onNavigate }) {
                   />
                   <Legend />
                   <Line
+                    yAxisId="left"
                     type="monotone"
                     dataKey="ventas"
                     stroke="#3b82f6"
                     strokeWidth={3}
-                    name="Ventas ($)"
+                    name={t('monthlyCharts.salesLabel')}
                     dot={{ fill: '#3b82f6', r: 4 }}
                   />
                   <Line
+                    yAxisId="right"
                     type="monotone"
-                    dataKey="pedidos"
+                    dataKey="secondary"
                     stroke="#10b981"
                     strokeWidth={3}
-                    name="Pedidos"
+                    name={secondarySeriesName}
                     dot={{ fill: '#10b981', r: 4 }}
                   />
                 </LineChart>
@@ -356,12 +401,17 @@ function MonthlyCharts({ onNavigate }) {
                     cx="50%"
                     cy="50%"
                     labelLine={false}
-                    label={({ fecha, ventas }) => `Día ${fecha}: ${ventas}`}
-                    outerRadius={80}
+                    label={({ label, ventas }) =>
+                      chartType === 'ingresos'
+                        ? `${t('monthlyCharts.dayPrefix')} ${label}: $${Number(ventas).toFixed(2)}`
+                        : `${label}: $${Number(ventas).toFixed(2)}`
+                    }
+                    outerRadius={90}
                     fill="#8884d8"
                     dataKey="ventas"
+                    nameKey="label"
                   >
-                    {chartData.map((entry, index) => (
+                    {chartData.map((_, index) => (
                       <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                     ))}
                   </Pie>
@@ -375,33 +425,20 @@ function MonthlyCharts({ onNavigate }) {
         <div className="bg-gradient-to-br from-blue-50 to-cyan-50 rounded-xl shadow-lg p-8 md:p-12 text-center border-2 border-dashed border-blue-200">
           <BarChart3 className="w-12 h-12 md:w-16 md:h-16 mx-auto mb-4 text-blue-300" />
           <h3 className="text-lg md:text-xl font-bold text-blue-900 mb-2">
-            No hay datos para este mes
+            {t('monthlyCharts.emptyTitle')}
           </h3>
-          <p className="text-sm md:text-base text-blue-600">
-            Selecciona un mes diferente o registra ventas
-          </p>
+          <p className="text-sm md:text-base text-blue-600">{t('monthlyCharts.emptyDesc')}</p>
         </div>
       )}
 
-      {/* Botón Exportar */}
       <button
-        onClick={() => alert('Función de exportar en desarrollo')}
-        className="w-full bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white font-semibold py-3 px-6 rounded-xl shadow-lg transition-all transform hover:scale-[1.02] flex items-center justify-center space-x-2"
+        onClick={handleExportChartCsv}
+        disabled={chartData.length === 0}
+        className="w-full bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-6 rounded-xl shadow-lg transition-all transform hover:scale-[1.02] flex items-center justify-center space-x-2"
       >
         <Download className="w-5 h-5" />
-        <span>Exportar Gráfico</span>
+        <span>{t('monthlyCharts.exportCsv')}</span>
       </button>
-
-      {/* Animaciones CSS */}
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        .animate-fadeIn { 
-          animation: fadeIn 0.5s ease-out; 
-        }
-      `}</style>
     </div>
   );
 }

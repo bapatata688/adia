@@ -1,6 +1,6 @@
 {
-  "name": "pupuseria-sales-frontend",
-  "version": "1.0.0",
+  "name": "adia-frontend",
+  "version": "2.0.0",
   "private": true,
   "dependencies": {
     "axios": "^1.12.2",
@@ -12,12 +12,15 @@
     "web-vitals": "^2.1.4"
   },
   "scripts": {
-    "start": "BROWSER=none react-scripts start",
+    "start": "react-scripts start",
     "build": "react-scripts build",
     "test": "react-scripts test",
     "eject": "react-scripts eject"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^14.3.1",
+    "@testing-library/user-event": "^14.6.13",
     "autoprefixer": "^10.4.16",
     "postcss": "^8.4.32",
     "tailwindcss": "^3.4.0"

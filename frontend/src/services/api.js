@@ -1,237 +1,157 @@
 /**
  * ============================================
- * API SERVICE - CORREGIDO
+ * ADIA API SERVICE
  * ============================================
- * FIX: Mejor manejo de errores y logging
  */
 
 import axios from 'axios';
+import TokenManager from './tokenManager';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+export const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
-console.log('🔗 API URL configurada:', API_URL);
-
-const api = axios.create({
+export const api = axios.create({
   baseURL: API_URL,
   headers: {
     'Content-Type': 'application/json'
   },
-  timeout: 30000 // 30 segundos timeout
+  timeout: 30000
 });
 
-// ============================================
-// INTERCEPTOR REQUEST
-// ============================================
+let isRefreshing = false;
+let failedQueue = [];
+
+const processQueue = (error, token = null) => {
+  failedQueue.forEach((prom) => {
+    if (error) {
+      prom.reject(error);
+    } else {
+      prom.resolve(token);
+    }
+  });
+  failedQueue = [];
+};
+
+const notifyUnauthorized = () => {
+  TokenManager.clearAll();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('adia:unauthorized'));
+  }
+};
+
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('accessToken');
-
+    const token = TokenManager.getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
-      console.log(`📤 ${config.method.toUpperCase()} ${config.url}`);
-    } else {
-      console.warn('⚠️ No hay token para:', config.url);
     }
-
     return config;
   },
-  (error) => {
-    console.error('❌ Error en request interceptor:', error);
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
-// ============================================
-// INTERCEPTOR RESPONSE
-// ============================================
 api.interceptors.response.use(
-  (response) => {
-    console.log(`✅ ${response.config.method.toUpperCase()} ${response.config.url} - ${response.status}`);
-    return response;
-  },
+  (response) => response,
   async (error) => {
-    const originalRequest = error.config;
+    const originalRequest = error.config || {};
 
-    // Log del error
-    if (error.response) {
-      console.error(`❌ ${error.response.status} ${originalRequest.url}:`, error.response.data);
-    } else if (error.request) {
-      console.error('❌ No response from server:', originalRequest.url);
-    } else {
-      console.error('❌ Request setup error:', error.message);
-    }
-
-    // Manejo de 401 - Token expirado
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true;
-
-      const refreshToken = localStorage.getItem('refreshToken');
-
-      if (refreshToken) {
-        try {
-          console.log('🔄 Intentando refrescar token...');
-
-          const response = await axios.post(`${API_URL}/auth/refresh`, {
-            refreshToken
-          });
-
-          const { accessToken } = response.data;
-          localStorage.setItem('accessToken', accessToken);
-
-          console.log('✅ Token refrescado exitosamente');
-
-          originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+    if (
+      error.response?.status === 401 &&
+      !originalRequest._retry &&
+      !String(originalRequest.url || '').includes('/auth/refresh')
+    ) {
+      if (isRefreshing) {
+        return new Promise((resolve, reject) => {
+          failedQueue.push({ resolve, reject });
+        }).then((token) => {
+          originalRequest.headers.Authorization = `Bearer ${token}`;
           return api(originalRequest);
+        });
+      }
 
-        } catch (refreshError) {
-          console.error('❌ Error refrescando token:', refreshError);
+      originalRequest._retry = true;
+      const refreshToken = TokenManager.getRefreshToken();
 
-          // Limpiar y redirigir
-          localStorage.clear();
-          window.location.href = '/';
+      if (!refreshToken) {
+        notifyUnauthorized();
+        const err = new Error(error.response?.data?.error || 'Sesión expirada');
+        err.response = error.response;
+        return Promise.reject(err);
+      }
 
-          return Promise.reject(refreshError);
-        }
-      } else {
-        console.warn('⚠️ No hay refresh token disponible');
-        localStorage.clear();
-        window.location.href = '/';
+      isRefreshing = true;
+
+      try {
+        const response = await axios.post(`${API_URL}/auth/refresh`, {
+          refreshToken
+        });
+        const { accessToken } = response.data;
+        TokenManager.setAccessToken(accessToken);
+        processQueue(null, accessToken);
+        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+        return api(originalRequest);
+      } catch (refreshError) {
+        processQueue(refreshError, null);
+        notifyUnauthorized();
+        return Promise.reject(refreshError);
+      } finally {
+        isRefreshing = false;
       }
     }
 
-    // Construir mensaje de error legible
     const errorMessage =
       error.response?.data?.error ||
       error.response?.data?.message ||
       error.message ||
       'Error en la petición al servidor';
 
-    console.error('❌ Error final:', errorMessage);
-
-    return Promise.reject(new Error(errorMessage));
+    const enhancedError = new Error(errorMessage);
+    enhancedError.response = error.response;
+    enhancedError.status = error.response?.status;
+    return Promise.reject(enhancedError);
   }
 );
 
-// ============================================
-// PRODUCTS API
-// ============================================
 export const productsAPI = {
-  getAll: () => {
-    console.log('📦 Obteniendo productos...');
-    return api.get('/products');
-  },
-
-  getById: (id) => {
-    console.log(`📦 Obteniendo producto ${id}...`);
-    return api.get(`/products/${id}`);
-  },
-
-  create: (data) => {
-    console.log('📦 Creando producto:', data);
-    return api.post('/products', data);
-  },
-
-  update: (id, data) => {
-    console.log(`📦 Actualizando producto ${id}:`, data);
-    return api.put(`/products/${id}`, data);
-  },
-
-  delete: (id) => {
-    console.log(`📦 Eliminando producto ${id}...`);
-    return api.delete(`/products/${id}`);
-  }
+  getAll: () => api.get('/products'),
+  getById: (id) => api.get(`/products/${id}`),
+  create: (data) => api.post('/products', data),
+  update: (id, data) => api.put(`/products/${id}`, data),
+  delete: (id) => api.delete(`/products/${id}`)
 };
 
-// ============================================
-// ORDERS API
-// ============================================
 export const ordersAPI = {
-  getByDate: (date) => {
-    console.log(`📝 Obteniendo órdenes del ${date}...`);
-    return api.get('/orders', { params: { date } });
-  },
-
-  getById: (id) => {
-    console.log(`📝 Obteniendo orden ${id}...`);
-    return api.get(`/orders/${id}`);
-  },
-
-  create: (data) => {
-    console.log('📝 Creando orden:', data);
-    return api.post('/orders', data);
-  },
-
-  update: (id, data) => {
-    console.log(`📝 Actualizando orden ${id}:`, data);
-    return api.put(`/orders/${id}`, data);
-  },
-
-  delete: (id) => {
-    console.log(`📝 Eliminando orden ${id}...`);
-    return api.delete(`/orders/${id}`);
-  }
+  getByDate: (date) => api.get('/orders', { params: { date } }),
+  getById: (id) => api.get(`/orders/${id}`),
+  create: (data) => api.post('/orders', data),
+  update: (id, data) => api.put(`/orders/${id}`, data),
+  delete: (id) => api.delete(`/orders/${id}`)
 };
 
-// ============================================
-// REPORTS API
-// ============================================
 export const reportsAPI = {
-  getDaily: (date) => {
-    console.log(`📊 Obteniendo reporte del ${date}...`);
-    return api.get(`/reports/daily/${date}`);
-  },
-
-  exportCSV: (date) => {
-    console.log(`📊 Exportando CSV del ${date}...`);
-    return api.get(`/reports/daily/${date}/export`, {
+  getDaily: (date) => api.get(`/reports/daily/${date}`),
+  exportCSV: (date) =>
+    api.get(`/reports/daily/${date}/export`, {
       responseType: 'blob'
-    });
-  },
-
-  getSummary: (startDate, endDate) => {
-    console.log(`📊 Obteniendo resumen ${startDate} a ${endDate}...`);
-    return api.get('/reports/summary', {
+    }),
+  getSummary: (startDate, endDate) =>
+    api.get('/reports/summary', {
       params: { start_date: startDate, end_date: endDate }
-    });
-  }
+    })
 };
 
-// ============================================
-// OPEN DAYS API
-// ============================================
 export const openDaysAPI = {
-  getAll: (startDate, endDate) => {
-    console.log(`📅 Obteniendo días abiertos ${startDate} a ${endDate}...`);
-    return api.get('/open-days', {
+  getAll: (startDate, endDate) =>
+    api.get('/open-days', {
       params: { start_date: startDate, end_date: endDate }
-    });
-  },
-
-  getByDate: (date) => {
-    console.log(`📅 Obteniendo día ${date}...`);
-    return api.get(`/open-days/${date}`);
-  },
-
-  update: (date, isOpen) => {
-    console.log(`📅 Actualizando día ${date}: ${isOpen ? 'abierto' : 'cerrado'}`);
-    return api.put(`/open-days/${date}`, { is_open: isOpen });
-  },
-
-  createMultiple: (dates) => {
-    console.log(`📅 Creando múltiples días:`, dates);
-    return api.post('/open-days', { dates });
-  },
-
-  delete: (date) => {
-    console.log(`📅 Eliminando día ${date}...`);
-    return api.delete(`/open-days/${date}`);
-  }
+    }),
+  getByDate: (date) => api.get(`/open-days/${date}`),
+  update: (date, isOpen) => api.put(`/open-days/${date}`, { is_open: isOpen }),
+  createMultiple: (dates) => api.post('/open-days', { dates }),
+  delete: (date) => api.delete(`/open-days/${date}`)
 };
 
-// ============================================
-// EXPORT
-// ============================================
 const apiServices = {
+  api,
   productsAPI,
   ordersAPI,
   reportsAPI,
