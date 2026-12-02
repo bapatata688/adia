@@ -2,7 +2,7 @@
 
 > 🌐 **Language / Idioma:** **English** | [Español](./README.es.md)
 
-**ADIA** is a multi-tenant Point-of-Sale (POS), operating calendar, and sales analytics web application built with **React 18**, **Tailwind CSS**, **Express.js**, and **PostgreSQL**. Originally built for Salvadoran pupuserías (supporting corn/rice dough options and cross-item **3×\$1.00** small-pupusa bundles), it provides complete multi-tenant isolation, bilingual **ES | EN** UI, daily CSV exports, and interactive monthly charts.
+**ADIA** is a multi-tenant Point-of-Sale (POS), operating calendar, and sales analytics web application built with **React 18**, **Tailwind CSS**, **Express.js**, and **PostgreSQL**. Tailored for small and food-service businesses (supporting product variants, dough/option tags, and cross-item **3×\$1.00** small-item bundles), it provides complete multi-tenant isolation, bilingual **ES | EN** UI, daily CSV exports, and interactive monthly charts.
 
 ---
 
@@ -24,7 +24,7 @@ flowchart LR
 
 - `backend/` — Node.js / Express.js REST API, JWT & RBAC/ownership middleware, Jest + Supertest QA suite.
 - `frontend/` — React 18 SPA, bilingual `ES | EN` i18n context, Recharts monthly analytics, and Jest + React Testing Library tests.
-- `database/` — Idempotent PostgreSQL DDL (`schema.sql`) and Salvadoran pupusería demo seed (`seed.js`).
+- `database/` — Idempotent PostgreSQL DDL (`schema.sql`) and demo business dataset seed (`seed.js`).
 - `specs/` — Spec-Driven Development documentation ([SPEC](./specs/SPEC.md), [ARCHITECTURE](./specs/ARCHITECTURE.md), [SECURITY](./specs/SECURITY.md), [QA_PLAN](./specs/QA_PLAN.md)).
 - `Dockerfile.backend`, `Dockerfile.frontend`, `docker-compose.yml` — Containerized local/production stack.
 - `render.yaml`, `frontend/vercel.json` — Cloud deployment blueprints.

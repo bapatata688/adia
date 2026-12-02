@@ -20,7 +20,7 @@ adia/
 │   └── nginx.conf            # Production SPA Nginx configuration
 ├── database/
 │   ├── schema.sql            # Idempotent PostgreSQL DDL + updated_at triggers
-│   └── seed.js               # Demo Salvadoran pupusería dataset
+│   └── seed.js               # Demo business dataset
 ├── specs/                    # Spec-Driven Development (SDD) documentation
 ├── Dockerfile.backend        # Production Node 20 Alpine backend image
 ├── Dockerfile.frontend       # Multi-stage Node build + Nginx Alpine frontend image

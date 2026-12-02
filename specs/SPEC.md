@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-**ADIA** (Adaptive Digital Intelligence for Administration) is a multi-tenant Point-of-Sale (POS), daily operations, and sales analytics web platform tailored for small food businesses (such as Salvadoran pupuserías). Each tenant manages its own product catalog, daily orders, operating calendar, and financial reports with strict per-tenant isolation.
+**ADIA** (Adaptive Digital Intelligence for Administration) is a multi-tenant Point-of-Sale (POS), daily operations, and sales analytics web platform tailored for small and food-service businesses. Each tenant manages its own product catalog, daily orders, operating calendar, and financial reports with strict per-tenant isolation.
 
 ## 2. Core Domains & Functional Requirements
 

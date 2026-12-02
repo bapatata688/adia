@@ -118,7 +118,7 @@ describe('ADIA Backend Auth & Security Hardening', () => {
       })
       // UPDATE users query
       .mockResolvedValueOnce({
-        rows: [{ id: 10, email: 'owner@adia.app', business_name: 'Pupusería Nueva' }]
+        rows: [{ id: 10, email: 'owner@adia.app', business_name: 'Mi Negocio Nuevo' }]
       })
       // logAudit insert
       .mockResolvedValueOnce({ rows: [] });
@@ -126,15 +126,15 @@ describe('ADIA Backend Auth & Security Hardening', () => {
     const res = await request(app)
       .put('/api/auth/update-profile')
       .set('Authorization', `Bearer ${token}`)
-      .send({ businessName: 'Pupusería Nueva' });
+      .send({ businessName: 'Mi Negocio Nuevo' });
 
     expect(res.status).toBe(200);
-    expect(res.body.user.businessName).toBe('Pupusería Nueva');
+    expect(res.body.user.businessName).toBe('Mi Negocio Nuevo');
 
     const updateCall = db.query.mock.calls[1];
     expect(updateCall[0]).toContain('business_name = $1');
     expect(updateCall[0]).toContain('WHERE id = $2');
-    expect(updateCall[1]).toEqual(['Pupusería Nueva', 10]);
+    expect(updateCall[1]).toEqual(['Mi Negocio Nuevo', 10]);
   });
 
   test('POST /api/auth/forgot-password stores SHA-256 hash and does NOT log resetToken in audit_logs', async () => {

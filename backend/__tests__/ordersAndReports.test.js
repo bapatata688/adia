@@ -21,7 +21,7 @@ const mockAuthUser = (userId = 1) => ({
     {
       id: userId,
       email: 'demo@adia.app',
-      business_name: 'Pupusería Demo',
+      business_name: 'Negocio Demo',
       is_active: true,
       trial_ends_at: new Date(Date.now() + 86400000).toISOString()
     }

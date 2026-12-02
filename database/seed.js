@@ -2,8 +2,8 @@
  * ============================================
  * ADIA v2.0 — Idempotent Database Seed
  * ============================================
- * Seeds a demo Salvadoran pupusería tenant (demo@adia.app),
- * standard pupusa & beverage products, open_days, and 14 days
+ * Seeds a demo business tenant (demo@adia.app),
+ * standard food & beverage products, open_days, and 14 days
  * of realistic orders (dine-in + delivery, including 3x$1.00 combos).
  *
  * Usage:
@@ -131,7 +131,7 @@ async function seed() {
         `INSERT INTO users (email, password_hash, business_name, is_active, trial_ends_at)
          VALUES ($1, $2, $3, true, NOW() + INTERVAL '365 days')
          RETURNING id`,
-        [demoEmail, passwordHash, 'Pupusería El Comal Demo']
+        [demoEmail, passwordHash, 'ADIA Demo Business']
       );
       userId = insertUser.rows[0].id;
       console.log(`✅ Created demo tenant: ${demoEmail} (id=${userId})`);

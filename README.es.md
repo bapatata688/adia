@@ -2,7 +2,7 @@
 
 > 🌐 **Idioma / Language:** [English](./README.md) | **Español**
 
-**ADIA** es una plataforma web multi-tenant de punto de venta (POS), calendario operativo y analítica de ventas construida con **React 18**, **Tailwind CSS**, **Express.js** y **PostgreSQL**. Diseñada originalmente para pupuserías salvadoreñas (con soporte de masa de maíz/arroz y promoción cruzada **3×\$1.00** en pupusas pequeñas), ofrece aislamiento estricto por negocio, interfaz bilingüe **ES | EN**, exportación diaria a CSV y gráficos mensuales interactivos.
+**ADIA** es una plataforma web multi-tenant de punto de venta (POS), calendario operativo y analítica de ventas construida con **React 18**, **Tailwind CSS**, **Express.js** y **PostgreSQL**. Diseñada para pequeños negocios y comercios gastronómicos (con soporte de variantes de producto y promoción cruzada **3×\$1.00** en productos pequeños), ofrece aislamiento estricto por negocio, interfaz bilingüe **ES | EN**, exportación diaria a CSV y gráficos mensuales interactivos.
 
 ---
 
@@ -24,7 +24,7 @@ flowchart LR
 
 - `backend/` — API REST en Node.js / Express.js, middleware JWT y validación de propiedad, pruebas Jest + Supertest.
 - `frontend/` — SPA en React 18, contexto bilingüe `ES | EN`, gráficos mensuales con Recharts y pruebas con Jest.
-- `database/` — DDL idempotente para PostgreSQL (`schema.sql`) y seed de demostración para pupusería salvadoreña (`seed.js`).
+- `database/` — DDL idempotente para PostgreSQL (`schema.sql`) y seed de demostración para negocio (`seed.js`).
 - `specs/` — Documentación SDD ([SPEC](./specs/SPEC.md), [ARCHITECTURE](./specs/ARCHITECTURE.md), [SECURITY](./specs/SECURITY.md), [QA_PLAN](./specs/QA_PLAN.md)).
 - `Dockerfile.backend`, `Dockerfile.frontend`, `docker-compose.yml` — Despliegue completo en contenedores.
 - `render.yaml`, `frontend/vercel.json` — Configuración lista para Render y Vercel.

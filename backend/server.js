@@ -41,7 +41,6 @@ const allowedOrigins = [
   'http://localhost:3000',
   'http://localhost:5173',
   'http://localhost:5174',
-  'https://pupuseria.onrender.com',
   'https://adminia-frontend.vercel.app',
   'https://adia-iota.vercel.app',
   'capacitor://localhost',
