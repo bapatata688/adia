@@ -174,4 +174,14 @@ describe('ADIA Backend Auth & Security Hardening', () => {
     expect(res.status).toBe(401);
     expect(res.body.code).toBe('INVALID_REFRESH_TOKEN');
   });
+
+  test('OPTIONS /api/auth/register allows https://adia-iota.vercel.app origin via CORS', async () => {
+    const res = await request(app)
+      .options('/api/auth/register')
+      .set('Origin', 'https://adia-iota.vercel.app')
+      .set('Access-Control-Request-Method', 'POST');
+
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe('https://adia-iota.vercel.app');
+  });
 });

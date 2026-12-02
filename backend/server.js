@@ -33,7 +33,7 @@ app.use(
 
 const envOrigins = (process.env.FRONTEND_URL || '')
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 const allowedOrigins = [
@@ -43,6 +43,7 @@ const allowedOrigins = [
   'http://localhost:5174',
   'https://pupuseria.onrender.com',
   'https://adminia-frontend.vercel.app',
+  'https://adia-iota.vercel.app',
   'capacitor://localhost',
   'http://localhost',
   'https://localhost'
