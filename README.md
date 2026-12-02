@@ -1,8 +1,20 @@
 # ADIA v2.0 — Adaptive Digital Intelligence for Administration
 
+[![CI](https://github.com/bapatata688/adia/actions/workflows/ci.yml/badge.svg)](https://github.com/bapatata688/adia/actions/workflows/ci.yml)
+
 > 🌐 **Language / Idioma:** **English** | [Español](./README.es.md)
 
 **ADIA** is a multi-tenant Point-of-Sale (POS), operating calendar, and sales analytics web application built with **React 18**, **Tailwind CSS**, **Express.js**, and **PostgreSQL**. Tailored for small and food-service businesses (supporting product variants, dough/option tags, and cross-item **3×\$1.00** small-item bundles), it provides complete multi-tenant isolation, bilingual **ES | EN** UI, daily CSV exports, and interactive monthly charts.
+
+## Live Deployment
+
+| Layer | Hosting | URL |
+|---|---|---|
+| **Frontend SPA** | Vercel | [https://adia-iota.vercel.app](https://adia-iota.vercel.app) |
+| **Backend REST API** | Render | [https://adminia-backend.onrender.com/health](https://adminia-backend.onrender.com/health) |
+| **PostgreSQL DB** | Neon Serverless | Managed PostgreSQL (`sslmode=require`) |
+
+> Built iteratively from **2025** (`v1.0.0`, `33` preserved 2025 commits across unified backend + frontend history) through **2026 SDD Hardening (`v2.0.0`)** with **25 automated tests** (`17` Backend Jest + Supertest, `8` Frontend Jest + RTL).
 
 ---
 
