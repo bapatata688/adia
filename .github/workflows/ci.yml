@@ -7,6 +7,18 @@ on:
     branches: [main]
 
 jobs:
+  hygiene:
+    name: Repository Secret & Artifact Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check no secrets, venv, node_modules, or private manuals are tracked
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|node_modules/|\.venv/|USER_ACTION_GUIDE|ROADMAP_LAKEHOUSE|STAFF_SWE_INTERVIEW_MANUAL|\.bak$'; then
+            echo "Forbidden tracked files detected"
+            exit 1
+          fi
+
   backend-qa:
     name: Backend Jest & Supertest
     runs-on: ubuntu-latest
@@ -39,6 +51,20 @@ jobs:
       - run: npm ci
       - run: CI=true npm test -- --watchAll=false
       - run: npm run build
+
+  ai-service-qa:
+    name: AI Service Pytest & Agent Eval Harness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+      - run: pip install -r ai-service/requirements.txt
+      - run: pytest ai-service/tests -v
+      - run: python evals/run_evals.py --mode mock
 
   docker-compose-validate:
     name: Validate Docker Compose Config

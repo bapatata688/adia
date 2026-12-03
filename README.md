@@ -1,20 +1,21 @@
-# ADIA v2.0 — Adaptive Digital Intelligence for Administration
+# ADIA v2.5 — Adaptive Digital Intelligence for Administration
 
 [![CI](https://github.com/bapatata688/adia/actions/workflows/ci.yml/badge.svg)](https://github.com/bapatata688/adia/actions/workflows/ci.yml)
 
 > 🌐 **Language / Idioma:** **English** | [Español](./README.es.md)
 
-**ADIA** is a multi-tenant Point-of-Sale (POS), operating calendar, and sales analytics web application built with **React 18**, **Tailwind CSS**, **Express.js**, and **PostgreSQL**. Tailored for small and food-service businesses (supporting product variants, dough/option tags, and cross-item **3×\$1.00** small-item bundles), it provides complete multi-tenant isolation, bilingual **ES | EN** UI, daily CSV exports, and interactive monthly charts.
+**ADIA** is a multi-tenant Point-of-Sale (POS), operating calendar, sales analytics, and **Agentic Business Copilot** web platform built with **React 18**, **Tailwind CSS**, **Express.js**, **Python FastAPI + Pydantic v2**, **ONNX Runtime**, and **PostgreSQL (`pgvector`)**. Tailored for small and food-service businesses (supporting product variants, dough/option tags, and cross-item **3×\$1.00** small-item bundles), it combines deterministic OLTP integrity with a tenant-isolated AI assistant, trained ONNX prompt-injection guard, Eval Harness, and MCP Server.
 
 ## Live Deployment
 
 | Layer | Hosting | URL |
 |---|---|---|
 | **Frontend SPA** | Vercel | [https://adia-iota.vercel.app](https://adia-iota.vercel.app) |
-| **Backend REST API** | Render | [https://adminia-backend.onrender.com/health](https://adminia-backend.onrender.com/health) |
-| **PostgreSQL DB** | Neon Serverless | Managed PostgreSQL (`sslmode=require`) |
+| **Backend OLTP & Gateway** | Render | [https://adminia-backend.onrender.com/health](https://adminia-backend.onrender.com/health) |
+| **AI Microservice (v2.5)** | Google Cloud Run (`1 GiB` Free Tier) | `ai-service/` (FastAPI + Pydantic v2 + ONNX Runtime) |
+| **PostgreSQL + `pgvector`** | Neon Serverless | Managed PostgreSQL (`sslmode=require`, `vector(384)` HNSW) |
 
-> Built iteratively from **2025** (`v1.0.0`, `33` preserved 2025 commits across unified backend + frontend history) through **2026 SDD Hardening (`v2.0.0`)** with **25 automated tests** (`17` Backend Jest + Supertest, `8` Frontend Jest + RTL).
+> Built iteratively from **2025** (`v1.0.0`, `33` preserved 2025 commits) through **2026 SDD Production Hardening (`v2.0.0`)** to **Agentic Copilot + ONNX SLM + pgvector + MCP (`v2.5.0`)**.
 
 ---
 
@@ -22,24 +23,31 @@
 
 ```mermaid
 flowchart LR
-  Client["Browser / Mobile SPA (React 18 + Tailwind + Recharts)"]
-  Nginx["Frontend Static Host (Nginx / Vercel)"]
-  API["Express.js REST API (JWT, Helmet, CORS)"]
-  DB[("PostgreSQL 16 (Multi-Tenant Schema)")]
+  Client["React 18 SPA (Vercel)<br/>POS + Charts + ADIA Copilot (ES/EN)"]
+  API["Express.js Gateway (Render)<br/>JWT Auth -> injects user_id -> X-Internal-Auth"]
+  AI["FastAPI + Pydantic v2 (Cloud Run)<br/>3-Layer Guard + Gemini Agent + Verifier"]
+  ONNX["Shared ONNX Runtime (CPU)<br/>Multilingual 384d + prompt_guard_head.onnx"]
+  DB[("Neon PostgreSQL + pgvector<br/>OLTP Tables + business_knowledge_chunks")]
+  MCP["MCP Server (Python FastMCP)<br/>5 Read-Only Tenant-Scoped Tools"]
 
-  Client -->|"Static Assets"| Nginx
-  Client -->|"HTTPS JSON + Bearer JWT"| API
-  API -->|"Parameterized SQL (pg Pool)"| DB
+  Client -->|"HTTPS + Bearer JWT"| API
+  API -->|"OLTP SQL"| DB
+  API -->|"POST /v1/chat & /v1/index"| AI
+  AI -->|"Embed & Classify (0 MB extra RAM)"| ONNX
+  AI -->|"SQL + Cosine Search (WHERE user_id = $1)"| DB
+  MCP -->|"Read-Only Tools"| DB
 ```
 
 ### Repository Structure
 
-- `backend/` — Node.js / Express.js REST API, JWT & RBAC/ownership middleware, Jest + Supertest QA suite.
-- `frontend/` — React 18 SPA, bilingual `ES | EN` i18n context, Recharts monthly analytics, and Jest + React Testing Library tests.
-- `database/` — Idempotent PostgreSQL DDL (`schema.sql`) and demo business dataset seed (`seed.js`).
-- `specs/` — Spec-Driven Development documentation ([SPEC](./specs/SPEC.md), [ARCHITECTURE](./specs/ARCHITECTURE.md), [SECURITY](./specs/SECURITY.md), [QA_PLAN](./specs/QA_PLAN.md)).
-- `Dockerfile.backend`, `Dockerfile.frontend`, `docker-compose.yml` — Containerized local/production stack.
-- `render.yaml`, `frontend/vercel.json` — Cloud deployment blueprints.
+- `backend/` — Node.js / Express.js REST API & Copilot gateway, JWT & ownership middleware, Jest + Supertest QA suite.
+- `ai-service/` — Python 3.12 + FastAPI + Pydantic v2 microservice (`google-genai` Interactions API, local 384d ONNX embeddings, 3-layer prompt-injection guard, `pgvector` indexer, numeric grounding verifier, `pytest`).
+- `ml/prompt_guard/` — Reproducible CPU training & ONNX export pipeline on `xTRam1/safe-guard-prompt-injection`, `deepset/prompt-injections`, and bilingual ADIA calibration data + Colab T4 Transformer fine-tuning notebook.
+- `evals/` — Automated Agent Evaluation Harness (`golden_dataset.json`, Guard F1, Tool Accuracy, Cross-Tenant Isolation, Numeric Grounding).
+- `mcp-server/` — Stdio Model Context Protocol (`FastMCP`) server exposing ADIA's 5 read-only tenant-scoped tools.
+- `frontend/` — React 18 SPA, bilingual `ES | EN` UI, Recharts monthly analytics, ADIA Copilot & Business Profile (`pgvector`) manager, Jest + RTL tests.
+- `database/` — Idempotent PostgreSQL + `pgvector` DDL (`schema.sql`) and demo business dataset seed (`seed.js`).
+- `specs/` — Spec-Driven Development documentation ([SPEC](./specs/SPEC.md), [AGENTIC_COPILOT_SPEC](./specs/AGENTIC_COPILOT_SPEC.md), [ARCHITECTURE](./specs/ARCHITECTURE.md), [SECURITY](./specs/SECURITY.md), [QA_PLAN](./specs/QA_PLAN.md)).
 
 ---
 
