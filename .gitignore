@@ -6,6 +6,12 @@
 
 # Dependencies
 node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
 
 # Build and coverage artifacts
 build/
@@ -28,3 +34,6 @@ USER_ACTION_GUIDE.md
 specs/ROADMAP_LAKEHOUSE.md
 STAFF_SWE_INTERVIEW_MANUAL*.md
 STAFF_SWE_INTERVIEW_MANUAL*.pdf
+ml/prompt_guard/.cache/
+ml/prompt_guard/datasets/cache/
+ml/prompt_guard/runs/

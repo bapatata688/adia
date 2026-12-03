@@ -173,3 +173,64 @@ CREATE INDEX IF NOT EXISTS idx_password_resets_token
 
 CREATE INDEX IF NOT EXISTS idx_password_resets_user_id
   ON password_resets (user_id);
+
+-- ============================================
+-- 8. PGVECTOR & AGENTIC COPILOT (v2.5)
+-- ============================================
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE IF NOT EXISTS business_profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  industry VARCHAR(150) NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  operating_hours VARCHAR(255) NOT NULL DEFAULT '',
+  policies TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+DROP TRIGGER IF EXISTS trg_business_profiles_updated_at ON business_profiles;
+CREATE TRIGGER trg_business_profiles_updated_at
+  BEFORE UPDATE ON business_profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS business_knowledge_chunks (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  source_type VARCHAR(40) NOT NULL CHECK (source_type IN ('profile', 'product', 'daily_summary')),
+  source_key VARCHAR(150) NOT NULL,
+  content TEXT NOT NULL,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  embedding vector(384) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_knowledge_user_source UNIQUE (user_id, source_type, source_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_user_id
+  ON business_knowledge_chunks (user_id);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding_hnsw
+  ON business_knowledge_chunks USING hnsw (embedding vector_cosine_ops);
+
+DROP TRIGGER IF EXISTS trg_knowledge_chunks_updated_at ON business_knowledge_chunks;
+CREATE TRIGGER trg_knowledge_chunks_updated_at
+  BEFORE UPDATE ON business_knowledge_chunks
+  FOR EACH ROW
+  EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS copilot_audit_logs (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  guard_label VARCHAR(20) NOT NULL,
+  guard_score NUMERIC(5, 4) NOT NULL DEFAULT 0,
+  guard_layer VARCHAR(40) NOT NULL,
+  tools_called JSONB NOT NULL DEFAULT '[]'::jsonb,
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_copilot_audit_user_created
+  ON copilot_audit_logs (user_id, created_at);
