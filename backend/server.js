@@ -17,6 +17,7 @@ const productsRoutes = require('./routes/products');
 const ordersRoutes = require('./routes/orders');
 const reportsRoutes = require('./routes/reports');
 const openDaysRoutes = require('./routes/openDays');
+const copilotRoutes = require('./routes/copilot');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -119,7 +120,8 @@ app.get('/', (req, res) => {
       products: '/api/products',
       orders: '/api/orders',
       reports: '/api/reports',
-      openDays: '/api/open-days'
+      openDays: '/api/open-days',
+      copilot: '/api/copilot'
     }
   });
 });
@@ -132,6 +134,7 @@ app.use('/api/products', requireAuth, productsRoutes);
 app.use('/api/orders', requireAuth, ordersRoutes);
 app.use('/api/reports', requireAuth, reportsRoutes);
 app.use('/api/open-days', requireAuth, openDaysRoutes);
+app.use('/api/copilot', requireAuth, copilotRoutes);
 
 // 404 handler
 app.use((req, res) => {

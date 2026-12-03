@@ -32,6 +32,7 @@ const en = {
     reports: 'Reports',
     charts: 'Monthly Charts',
     openDays: 'Open Days',
+    copilot: 'AI Copilot',
     logout: 'Sign Out',
     trialRemaining: 'days left',
     trialBanner: 'trial days remaining'
@@ -233,6 +234,41 @@ const en = {
     daysShort: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     instructionsTitle: 'Instructions:',
     instructionsBody: 'Click any day to toggle it open or closed. Days marked as closed will block creating new orders.'
+  },
+  copilot: {
+    title: 'ADIA AI Copilot',
+    subtitle: 'Tenant-isolated agentic assistant powered by pgvector + ONNX Guard SLM',
+    chatTab: 'Business Chat',
+    profileTab: 'Business Profile (RAG)',
+    inputPlaceholder: 'Ask about sales, top products, closed days, hours, or simulate a 3x$1.00 bundle...',
+    send: 'Send',
+    thinking: 'Querying tenant-scoped tools...',
+    welcome: 'Hi! I am ADIA Copilot. I can query your exact sales, top products, open-day calendar, and indexed business profile safely.',
+    prompts: [
+      'How much did I sell this week across dine-in vs delivery?',
+      'What is my best-selling product this month?',
+      'Which days are marked closed this month?',
+      'Summarize my business industry and operating hours'
+    ],
+    guardLabel: 'Guard',
+    toolsLabel: 'Tools',
+    metricsLabel: 'Verified Metrics',
+    grounded: 'Metrics grounded',
+    ungrounded: 'Verify figures',
+    industry: 'Business Industry',
+    industryPlaceholder: 'e.g. Food Service / Local Retail',
+    description: 'Business Description',
+    descriptionPlaceholder: 'Describe what you sell, value proposition, and channels...',
+    hours: 'Operating Hours',
+    hoursPlaceholder: 'e.g. Mon-Sun 7:00 AM - 9:00 PM',
+    policies: 'Policies & Promotions',
+    policiesPlaceholder: 'e.g. 3x$1.00 cross-item small bundle, 40-min delivery...',
+    notes: 'Additional Operational Notes',
+    notesPlaceholder: 'Suppliers, internal rules, targets...',
+    saveAndSync: 'Save & Sync pgvector',
+    syncing: 'Indexing into pgvector...',
+    syncSuccess: 'Profile saved & indexed',
+    chunksSuffix: 'vector chunks updated'
   }
 };
 

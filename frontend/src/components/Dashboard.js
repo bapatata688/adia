@@ -226,6 +226,14 @@ function Dashboard({ onNavigate, selectedDate }) {
           <ChartSpline className="w-5 h-5 md:w-6 md:h-6" />
           <span className="text-xs md:text-sm">{t('dashboard.monthlyCharts')}</span>
         </button>
+
+        <button
+          onClick={() => onNavigate('copilot')}
+          className="col-span-2 md:col-span-3 bg-gradient-to-r from-blue-700 via-indigo-600 to-cyan-600 hover:from-blue-800 hover:to-cyan-700 text-white font-semibold py-3 md:py-4 px-4 rounded-xl shadow-lg transition-all duration-300 transform hover:scale-[1.01] hover:shadow-xl flex items-center justify-center space-x-2"
+        >
+          <Sparkles className="w-5 h-5" />
+          <span className="text-xs md:text-sm">{t('nav.copilot')}</span>
+        </button>
       </div>
 
       {summary.products.length > 0 && (

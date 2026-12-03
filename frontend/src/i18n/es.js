@@ -32,6 +32,7 @@ const es = {
     reports: 'Reportes',
     charts: 'Gráficos Mensuales',
     openDays: 'Días Abiertos',
+    copilot: 'Copilot IA',
     logout: 'Cerrar Sesión',
     trialRemaining: 'días restantes',
     trialBanner: 'días restantes de prueba'
@@ -233,6 +234,41 @@ const es = {
     daysShort: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'],
     instructionsTitle: 'Instrucciones:',
     instructionsBody: 'Haz clic en cualquier día para marcarlo como abierto o cerrado. Los días marcados como cerrados no permitirán registrar ventas.'
+  },
+  copilot: {
+    title: 'ADIA Copilot IA',
+    subtitle: 'Asistente agéntico aislado por negocio con pgvector + Guard SLM ONNX',
+    chatTab: 'Chat de Negocio',
+    profileTab: 'Giro de Negocio (RAG)',
+    inputPlaceholder: 'Pregunta sobre ventas, top productos, días cerrados, horarios o simula un combo 3x$1.00...',
+    send: 'Enviar',
+    thinking: 'Consultando herramientas seguras...',
+    welcome: '¡Hola! Soy ADIA Copilot. Puedo consultar tus ventas exactas, productos líderes, calendario y el contexto de tu negocio de forma segura y aislada.',
+    prompts: [
+      '¿Cuánto vendí esta semana separando local y delivery?',
+      '¿Cuál es mi producto más vendido este mes?',
+      '¿Qué días estuvimos cerrados este mes?',
+      'Explícame el giro de mi negocio y horarios'
+    ],
+    guardLabel: 'Guard',
+    toolsLabel: 'Herramientas',
+    metricsLabel: 'Métricas Verificadas',
+    grounded: 'Cifras verificadas',
+    ungrounded: 'Revisar cifras',
+    industry: 'Giro de negocio / Industria',
+    industryPlaceholder: 'Ej: Alimentos y bebidas / Comercio minorista',
+    description: 'Descripción del negocio',
+    descriptionPlaceholder: 'Describe qué vendes, propuesta de valor y canales...',
+    hours: 'Horarios de atención',
+    hoursPlaceholder: 'Ej: Lunes a Domingo 7:00 AM - 9:00 PM',
+    policies: 'Políticas y promociones',
+    policiesPlaceholder: 'Ej: Combo 3x$1.00 en productos pequeños, envío en 40 min...',
+    notes: 'Notas operativas adicionales',
+    notesPlaceholder: 'Proveedores, reglas internas, metas...',
+    saveAndSync: 'Guardar y Sincronizar pgvector',
+    syncing: 'Indexando en pgvector...',
+    syncSuccess: 'Perfil guardado e indexado',
+    chunksSuffix: 'chunks vectoriales actualizados'
   }
 };
 

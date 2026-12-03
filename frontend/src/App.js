@@ -12,7 +12,8 @@ import {
   ClipboardList,
   FileText,
   Calendar,
-  Globe
+  Globe,
+  Bot
 } from 'lucide-react';
 
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
@@ -25,6 +26,7 @@ import Products from './components/Products';
 import DailyReport from './components/DailyReport';
 import OpenDays from './components/OpenDays';
 import MonthlyCharts from './components/MonthlyCharts';
+import Copilot from './components/Copilot';
 
 import {
   isAuthenticated,
@@ -91,7 +93,8 @@ function AppContent() {
       products: t('nav.products'),
       report: t('nav.reports'),
       openDays: t('nav.openDays'),
-      charts: t('nav.charts')
+      charts: t('nav.charts'),
+      copilot: t('nav.copilot')
     };
 
     const businessName = currentUser?.businessName || t('common.salesSystem');
@@ -158,6 +161,8 @@ function AppContent() {
         return <MonthlyCharts onNavigate={navigate} />;
       case 'openDays':
         return <OpenDays onNavigate={navigate} />;
+      case 'copilot':
+        return <Copilot onNavigate={navigate} />;
       default:
         return <Dashboard onNavigate={navigate} selectedDate={selectedDate} />;
     }
@@ -195,7 +200,8 @@ function AppContent() {
     { key: 'orders', label: t('nav.orders'), icon: ClipboardList },
     { key: 'report', label: t('nav.reports'), icon: FileText },
     { key: 'charts', label: t('nav.charts'), icon: BarChart3 },
-    { key: 'openDays', label: t('nav.openDays'), icon: Calendar }
+    { key: 'openDays', label: t('nav.openDays'), icon: Calendar },
+    { key: 'copilot', label: t('nav.copilot'), icon: Bot }
   ];
 
   return (

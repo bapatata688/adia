@@ -150,12 +150,20 @@ export const openDaysAPI = {
   delete: (date) => api.delete(`/open-days/${date}`)
 };
 
+export const copilotAPI = {
+  getProfile: () => api.get('/copilot/profile'),
+  saveProfile: (data) => api.put('/copilot/profile', data),
+  syncKnowledge: () => api.post('/copilot/sync-knowledge'),
+  chat: (payload) => api.post('/copilot/chat', payload)
+};
+
 const apiServices = {
   api,
   productsAPI,
   ordersAPI,
   reportsAPI,
-  openDaysAPI
+  openDaysAPI,
+  copilotAPI
 };
 
 export default apiServices;
