@@ -1,6 +1,6 @@
 /**
  * ============================================
- * ADIA v2.0 API SERVER
+ * ADIA v2.5.1 API SERVER & COPILOT GATEWAY
  * ============================================
  */
 
@@ -92,7 +92,7 @@ app.get('/health', async (req, res) => {
       database: 'connected',
       timestamp: new Date().toISOString(),
       service: 'ADIA Sales API',
-      version: '2.0.0',
+      version: '2.5.1',
       environment: NODE_ENV,
       uptime: process.uptime()
     });
@@ -102,7 +102,7 @@ app.get('/health', async (req, res) => {
       database: 'disconnected',
       timestamp: new Date().toISOString(),
       service: 'ADIA Sales API',
-      version: '2.0.0',
+      version: '2.5.1',
       environment: NODE_ENV
     });
   }
@@ -111,9 +111,9 @@ app.get('/health', async (req, res) => {
 // Root metadata endpoint
 app.get('/', (req, res) => {
   res.json({
-    message: 'ADIA v2.0 REST API',
-    version: '2.0.0',
-    features: ['JWT Authentication', 'Multi-tenant Isolation', 'Audit Log', 'CSV Reports'],
+    message: 'ADIA v2.5.1 REST API',
+    version: '2.5.1',
+    features: ['JWT Authentication', 'Multi-tenant Isolation', 'Audit Log', 'CSV Reports', 'Agentic Copilot Gateway'],
     endpoints: {
       health: '/health',
       auth: '/api/auth',
@@ -244,7 +244,7 @@ const startServer = async () => {
     console.log('Database connection established at:', result.rows[0].now);
 
     serverInstance = app.listen(PORT, () => {
-      console.log(`ADIA v2.0 API listening on http://localhost:${PORT} (${NODE_ENV})`);
+      console.log(`ADIA v2.5.1 API listening on http://localhost:${PORT} (${NODE_ENV})`);
     });
 
     process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

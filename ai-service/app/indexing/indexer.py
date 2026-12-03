@@ -110,6 +110,7 @@ class KnowledgeIndexer:
         summaries = self.repo.get_recent_daily_summaries(user_id=user_id, days=30)
         chunks = build_tenant_chunks(profile, products, summaries)
         if not chunks:
+            self.repo.prune_stale_chunks(user_id=user_id, valid_keys=[])
             return 0
 
         vectors = self.embedding_provider.embed_documents([c["content"] for c in chunks])
@@ -122,4 +123,8 @@ class KnowledgeIndexer:
                 metadata=chunk["metadata"],
                 embedding=vec,
             )
+        self.repo.prune_stale_chunks(
+            user_id=user_id,
+            valid_keys=[(c["source_type"], c["source_key"]) for c in chunks],
+        )
         return len(chunks)

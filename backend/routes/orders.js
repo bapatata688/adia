@@ -441,6 +441,21 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
     const resolvedBusinessDay =
       business_day || normalizeDateValue(orderCheck.rows[0].business_day);
 
+    const openDayResult = await client.query(
+      'SELECT is_open FROM open_days WHERE user_id = $1 AND date = $2',
+      [userId, resolvedBusinessDay]
+    );
+
+    if (openDayResult.rows.length > 0 && openDayResult.rows[0].is_open === false) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        success: false,
+        code: 'DAY_CLOSED',
+        error: 'No se pueden guardar pedidos en un día cerrado',
+        message: 'No se pueden guardar pedidos en un día cerrado'
+      });
+    }
+
     const productIds = [...new Set(items.map((i) => Number(i.product_id)))];
     const productsResult = await client.query(
       'SELECT id, name, price, is_small FROM products WHERE id = ANY($1::int[]) AND user_id = $2',

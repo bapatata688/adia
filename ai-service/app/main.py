@@ -43,8 +43,8 @@ def create_app(
             repo.close()
 
     app = FastAPI(
-        title="ADIA v2.5 Agentic Copilot AI Service",
-        version="2.5.0",
+        title="ADIA v2.5.1 Agentic Copilot AI Service",
+        version="2.5.1",
         lifespan=lifespan,
     )
 
@@ -97,7 +97,7 @@ def create_app(
         return {
             "status": "OK",
             "service": "ADIA AI Service",
-            "version": "2.5.0",
+            "version": "2.5.1",
             "llm_provider": settings.llm_provider,
             "embedding_provider": embedding_provider.name,
             "guard_mode": settings.guard_mode,

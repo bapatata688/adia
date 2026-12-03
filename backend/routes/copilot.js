@@ -14,6 +14,7 @@ const router = express.Router();
 
 const getAiServiceUrl = () => (process.env.AI_SERVICE_URL || '').trim().replace(/\/+$/, '');
 const getInternalSecret = () => process.env.INTERNAL_SERVICE_SECRET || '';
+const getAiTimeoutMs = () => Number(process.env.AI_REQUEST_TIMEOUT_MS) || 55000;
 
 async function forwardToAiService(path, payload) {
   const baseUrl = getAiServiceUrl();
@@ -33,7 +34,7 @@ async function forwardToAiService(path, payload) {
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
+  const timeout = setTimeout(() => controller.abort(), getAiTimeoutMs());
 
   try {
     const response = await fetch(`${baseUrl}${path}`, {

@@ -47,6 +47,7 @@ class TenantRepositoryProtocol(Protocol):
         metadata: dict[str, Any],
         embedding: list[float],
     ) -> None: ...
+    def prune_stale_chunks(self, user_id: int, valid_keys: list[tuple[str, str]]) -> int: ...
     def search_knowledge_chunks(
         self, user_id: int, query_embedding: list[float], top_k: int = 5
     ) -> list[dict[str, Any]]: ...
@@ -177,6 +178,25 @@ class PostgresTenantRepository:
                 """,
                 (user_id, source_type, source_key, content, json.dumps(metadata), vec_literal),
             )
+
+    def prune_stale_chunks(self, user_id: int, valid_keys: list[tuple[str, str]]) -> int:
+        with self._conn() as conn:
+            if not valid_keys:
+                cur = conn.execute(
+                    "DELETE FROM business_knowledge_chunks WHERE user_id = %s",
+                    (user_id,),
+                )
+                return cur.rowcount or 0
+            valid_pairs = [f"{st}::{sk}" for st, sk in valid_keys]
+            cur = conn.execute(
+                """
+                DELETE FROM business_knowledge_chunks
+                WHERE user_id = %s
+                  AND NOT ((source_type || '::' || source_key) = ANY(%s::text[]))
+                """,
+                (user_id, valid_pairs),
+            )
+            return cur.rowcount or 0
 
     def search_knowledge_chunks(
         self, user_id: int, query_embedding: list[float], top_k: int = 5
@@ -351,6 +371,16 @@ class FakeTenantRepository:
                 "embedding": embedding,
             }
         )
+
+    def prune_stale_chunks(self, user_id: int, valid_keys: list[tuple[str, str]]) -> int:
+        valid_set = set(valid_keys)
+        before = len(self.chunks)
+        self.chunks = [
+            c
+            for c in self.chunks
+            if c["user_id"] != user_id or (c["source_type"], c["source_key"]) in valid_set
+        ]
+        return before - len(self.chunks)
 
     @staticmethod
     def _cosine(a: list[float], b: list[float]) -> float:

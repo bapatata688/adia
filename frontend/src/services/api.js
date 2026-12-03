@@ -153,8 +153,8 @@ export const openDaysAPI = {
 export const copilotAPI = {
   getProfile: () => api.get('/copilot/profile'),
   saveProfile: (data) => api.put('/copilot/profile', data),
-  syncKnowledge: () => api.post('/copilot/sync-knowledge'),
-  chat: (payload) => api.post('/copilot/chat', payload)
+  syncKnowledge: () => api.post('/copilot/sync-knowledge', {}, { timeout: 60000 }),
+  chat: (payload) => api.post('/copilot/chat', payload, { timeout: 60000 })
 };
 
 const apiServices = {

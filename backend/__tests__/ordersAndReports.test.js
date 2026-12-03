@@ -149,6 +149,7 @@ describe('ADIA Orders, Pricing, Products, Reports & Health', () => {
           .fn()
           .mockResolvedValueOnce({}) // BEGIN
           .mockResolvedValueOnce({ rows: [{ id: 55, business_day: new Date('2026-11-28T00:00:00Z') }] }) // orderCheck
+          .mockResolvedValueOnce({ rows: [] }) // open_days
           .mockResolvedValueOnce({ rows: [{ id: 1, name: 'Revuelta', price: '0.40', is_small: true }] }) // products
           .mockResolvedValueOnce({}) // DELETE order_items
           .mockResolvedValueOnce({
@@ -172,8 +173,35 @@ describe('ADIA Orders, Pricing, Products, Reports & Health', () => {
         });
 
       expect(res.status).toBe(200);
-      const updateOrderCall = mockClient.query.mock.calls[4];
+      const updateOrderCall = mockClient.query.mock.calls[5];
       expect(updateOrderCall[1][0]).toBe('2026-11-28');
+    });
+
+    test('PUT /api/orders/:id rejects updating an order on an explicitly closed day with 409 DAY_CLOSED', async () => {
+      const mockClient = {
+        query: jest
+          .fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({ rows: [{ id: 55, business_day: new Date('2026-11-28T00:00:00Z') }] }) // orderCheck
+          .mockResolvedValueOnce({ rows: [{ is_open: false }] }) // open_days
+          .mockResolvedValueOnce({}), // ROLLBACK
+        release: jest.fn()
+      };
+      db.connect.mockResolvedValueOnce(mockClient);
+      db.query.mockResolvedValueOnce(mockAuthUser(1));
+
+      const res = await request(app)
+        .put('/api/orders/55')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          business_day: '2026-11-30',
+          is_delivery: false,
+          items: [{ product_id: 1, quantity: 3 }]
+        });
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('DAY_CLOSED');
+      expect(mockClient.release).toHaveBeenCalled();
     });
   });
 

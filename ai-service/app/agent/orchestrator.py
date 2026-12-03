@@ -27,10 +27,10 @@ def _days_ago_sv(timezone_name: str, days: int) -> str:
 
 def verify_numeric_grounding(answer: str, tool_outputs: list[dict[str, Any]]) -> bool:
     """
-    Verify that every explicit currency amount ($X.XX) mentioned in the agent answer
+    Verify that every explicit currency amount ($X.XX or US$X.XX) mentioned in the agent answer
     is backed by at least one tool output or cited figure.
     """
-    amounts = re.findall(r"\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)", answer or "")
+    amounts = re.findall(r"(?:US)?\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)", answer or "")
     if not amounts:
         return True
     haystack = json.dumps(tool_outputs, ensure_ascii=False)
@@ -41,6 +41,21 @@ def verify_numeric_grounding(answer: str, tool_outputs: list[dict[str, Any]]) ->
         if not any(cand in haystack for cand in candidates):
             return False
     return True
+
+
+def _build_interaction_input(request: ChatRequest) -> str | list[dict[str, Any]]:
+    """Build single-turn string or Interactions API StepParam history list."""
+    if not request.history:
+        return request.message
+    steps: list[dict[str, Any]] = [
+        {
+            "type": "user_input" if h.role == "user" else "model_output",
+            "content": [{"type": "text", "text": h.content}],
+        }
+        for h in request.history[-10:]
+    ]
+    steps.append({"type": "user_input", "content": [{"type": "text", "text": request.message}]})
+    return steps
 
 
 def _tool_definitions() -> list[dict[str, Any]]:
@@ -208,76 +223,88 @@ class MockLLMProvider:
         parts_en: list[str] = []
         actions: list[str] = []
 
-        wants_sales = any(
-            k in msg
-            for k in (
-                "venta",
-                "vend",
-                "ingreso",
-                "sales",
-                "revenue",
-                "ticket",
-                "pedido",
-                "order",
-                "delivery",
-                "local",
-                "dine-in",
+        def _detect_intents(text: str) -> tuple[bool, bool, bool, bool, bool]:
+            wants_sales = any(
+                k in text
+                for k in (
+                    "venta",
+                    "vend",
+                    "ingreso",
+                    "sales",
+                    "revenue",
+                    "ticket",
+                    "pedido",
+                    "order",
+                    "delivery",
+                    "local",
+                    "dine-in",
+                )
             )
-        )
-        wants_top = any(
-            k in msg
-            for k in (
-                "top",
-                "estrella",
-                "más vendido",
-                "mas vendido",
-                "best-selling",
-                "best selling",
-                "ranking",
-                "popular",
+            wants_top = any(
+                k in text
+                for k in (
+                    "top",
+                    "estrella",
+                    "más vendido",
+                    "mas vendido",
+                    "best-selling",
+                    "best selling",
+                    "ranking",
+                    "popular",
+                )
             )
-        )
-        wants_open = any(
-            k in msg
-            for k in (
-                "abierto",
-                "cerrado",
-                "calendario",
-                "open",
-                "closed",
-                "calendar",
-                "abrimos",
+            wants_open = any(
+                k in text
+                for k in (
+                    "abierto",
+                    "cerrado",
+                    "calendario",
+                    "open",
+                    "closed",
+                    "calendar",
+                    "abrimos",
+                )
             )
-        )
-        wants_sim = any(
-            k in msg
-            for k in ("simula", "simulate", "3x1", "3x$1", "combo", "cuánto costar", "how much would")
-        )
-        wants_knowledge = any(
-            k in msg
-            for k in (
-                "giro",
-                "negocio",
-                "business",
-                "horario",
-                "hours",
-                "política",
-                "politica",
-                "policy",
-                "policies",
-                "catálogo",
-                "catalogo",
-                "catalog",
-                "productos",
-                "products",
-                "nota",
-                "note",
-                "resumen",
-                "summary",
-                "hola",
-                "hello",
+            wants_sim = any(
+                k in text
+                for k in ("simula", "simulate", "3x1", "3x$1", "combo", "cuánto costar", "how much would")
             )
-        )
+            wants_knowledge = any(
+                k in text
+                for k in (
+                    "giro",
+                    "negocio",
+                    "business",
+                    "horario",
+                    "hours",
+                    "política",
+                    "politica",
+                    "policy",
+                    "policies",
+                    "catálogo",
+                    "catalogo",
+                    "catalog",
+                    "productos",
+                    "products",
+                    "nota",
+                    "note",
+                    "resumen",
+                    "summary",
+                    "hola",
+                    "hello",
+                )
+            )
+            return wants_sales, wants_top, wants_open, wants_sim, wants_knowledge
+
+        wants_sales, wants_top, wants_open, wants_sim, wants_knowledge = _detect_intents(msg)
+
+        if not any([wants_sales, wants_top, wants_open, wants_sim, wants_knowledge]) and request.history:
+            last_user = next(
+                (h.content.lower() for h in reversed(request.history) if h.role == "user"),
+                "",
+            )
+            if last_user:
+                wants_sales, wants_top, wants_open, wants_sim, wants_knowledge = _detect_intents(last_user)
 
         if not any([wants_sales, wants_top, wants_open, wants_sim, wants_knowledge]):
             wants_knowledge = True
@@ -498,7 +525,7 @@ class GeminiLLMProvider:
 
         interaction = client.interactions.create(
             model=self.model,
-            input=request.message,
+            input=_build_interaction_input(request),
             system_instruction=system_instruction,
             tools=_tool_definitions(),
             response_format=response_schema,
@@ -594,6 +621,19 @@ class CopilotOrchestrator:
     def handle_chat(self, request: ChatRequest) -> ChatResponse:
         t0 = time.perf_counter()
         verdict, cached_embedding = self.guard.evaluate(request.message)
+
+        if verdict.label != "INJECTION" and request.history:
+            for h in request.history:
+                if h.role == "user":
+                    hist_verdict, _ = self.guard.evaluate(h.content)
+                    if hist_verdict.label == "INJECTION":
+                        verdict = GuardVerdict(
+                            label="INJECTION",
+                            score=hist_verdict.score,
+                            layer=hist_verdict.layer,
+                            reason=f"history_smuggling:{hist_verdict.reason}",
+                        )
+                        break
 
         if verdict.label == "INJECTION":
             ms = int((time.perf_counter() - t0) * 1000)

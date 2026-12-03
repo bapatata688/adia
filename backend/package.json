@@ -1,7 +1,7 @@
 {
   "name": "adia-backend",
-  "version": "2.0.0",
-  "description": "ADIA v2.0 REST API for multi-tenant POS and sales analytics",
+  "version": "2.5.1",
+  "description": "ADIA v2.5.1 REST API & Agentic Copilot Gateway for multi-tenant POS and sales analytics",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
