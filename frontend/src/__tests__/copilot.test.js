@@ -55,4 +55,53 @@ describe('ADIA Copilot UI', () => {
     expect(await screen.findByDisplayValue('Retail')).toBeInTheDocument();
     expect(copilotAPI.getProfile).toHaveBeenCalledTimes(1);
   });
+
+  test('displays friendly localized 429 rate-limit message in chat and re-enables send button', async () => {
+    const rateLimitError = new Error('Has enviado demasiadas consultas');
+    rateLimitError.status = 429;
+    copilotAPI.chat.mockRejectedValueOnce(rateLimitError);
+
+    render(
+      <LanguageProvider>
+        <Copilot />
+      </LanguageProvider>
+    );
+
+    const input = screen.getByPlaceholderText(/Pregunta sobre ventas/i);
+    fireEvent.change(input, { target: { value: '¿Cuánto vendí hoy?' } });
+    fireEvent.click(screen.getByRole('button', { name: /Enviar/i }));
+
+    expect(
+      await screen.findByText(/Demasiadas consultas al Copilot o límite temporal alcanzado/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Has enviado demasiadas consultas/i)).toBeInTheDocument();
+
+    // Button stays enabled if user types again
+    fireEvent.change(input, { target: { value: 'Otra pregunta' } });
+    expect(screen.getByRole('button', { name: /Enviar/i })).not.toBeDisabled();
+  });
+
+  test('displays friendly localized 503 service-unavailable message during sync', async () => {
+    const unavailableError = new Error('Budget ceiling reached');
+    unavailableError.response = { status: 503, data: { error: 'Budget ceiling reached' } };
+    copilotAPI.syncKnowledge.mockRejectedValueOnce(unavailableError);
+
+    render(
+      <LanguageProvider>
+        <Copilot />
+      </LanguageProvider>
+    );
+
+    fireEvent.click(screen.getByText(/Giro de Negocio \(RAG\)/i));
+    await screen.findByDisplayValue('Retail');
+
+    const syncBtn = screen.getByRole('button', { name: /Guardar y Sincronizar pgvector/i });
+    fireEvent.click(syncBtn);
+
+    expect(
+      await screen.findByText(/El servicio de Copilot IA no está disponible temporalmente/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Budget ceiling reached/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Guardar y Sincronizar pgvector/i })).not.toBeDisabled();
+  });
 });

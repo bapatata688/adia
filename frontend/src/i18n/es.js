@@ -268,7 +268,9 @@ const es = {
     saveAndSync: 'Guardar y Sincronizar pgvector',
     syncing: 'Indexando en pgvector...',
     syncSuccess: 'Perfil guardado e indexado',
-    chunksSuffix: 'chunks vectoriales actualizados'
+    chunksSuffix: 'chunks vectoriales actualizados',
+    rateLimited: 'Demasiadas consultas al Copilot o límite temporal alcanzado. Espera un momento e intenta de nuevo.',
+    serviceUnavailable: 'El servicio de Copilot IA no está disponible temporalmente o alcanzó su límite operativo.'
   }
 };
 

@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const db = require('../config/database');
+const { registerClearHook } = require('./rateLimit');
 
 const resolveJwtSecret = () => {
   if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim() !== '') {
@@ -285,7 +286,12 @@ const logAudit = (action) => {
   };
 };
 
+const MAX_LOGIN_ATTEMPTS_ENTRIES = 10000;
 const loginAttempts = new Map();
+
+registerClearHook(() => {
+  loginAttempts.clear();
+});
 
 const normalizeEmail = (email) =>
   typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -295,6 +301,12 @@ const pruneExpiredAttempts = (now) => {
     if (now > entry.resetAt) {
       loginAttempts.delete(key);
     }
+  }
+
+  while (loginAttempts.size >= MAX_LOGIN_ATTEMPTS_ENTRIES) {
+    const oldestKey = loginAttempts.keys().next().value;
+    if (oldestKey === undefined) break;
+    loginAttempts.delete(oldestKey);
   }
 };
 
@@ -318,12 +330,18 @@ const rateLimitLogin = (maxAttempts, windowMs) => {
     const attempts = loginAttempts.get(identifier);
 
     if (now > attempts.resetAt) {
+      loginAttempts.delete(identifier);
       loginAttempts.set(identifier, { count: 1, resetAt: now + windowDuration });
       return next();
     }
 
     if (attempts.count >= limit) {
-      const waitTime = Math.ceil((attempts.resetAt - now) / 1000 / 60);
+      const retryAfterSec = Math.max(1, Math.ceil((attempts.resetAt - now) / 1000));
+      const waitTime = Math.ceil(retryAfterSec / 60);
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.setHeader('X-RateLimit-Limit', String(limit));
+      res.setHeader('X-RateLimit-Remaining', '0');
+      res.setHeader('X-RateLimit-Reset', String(Math.ceil(attempts.resetAt / 1000)));
       return res.status(429).json({
         error: `Demasiados intentos. Intenta de nuevo en ${waitTime} minutos.`,
         code: 'RATE_LIMIT_EXCEEDED',
@@ -332,6 +350,7 @@ const rateLimitLogin = (maxAttempts, windowMs) => {
     }
 
     attempts.count += 1;
+    loginAttempts.delete(identifier);
     loginAttempts.set(identifier, attempts);
 
     next();

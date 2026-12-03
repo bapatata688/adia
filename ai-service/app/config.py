@@ -66,6 +66,59 @@ class Settings(BaseSettings):
 
     timezone: str = Field(default="America/El_Salvador", alias="TIMEZONE")
 
+    # Request size & input limits
+    ai_max_body_bytes: int = Field(default=65536, ge=1024, alias="AI_MAX_BODY_BYTES")
+    ai_max_total_input_chars: int = Field(
+        default=6000, ge=100, alias="AI_MAX_TOTAL_INPUT_CHARS"
+    )
+
+    # Per-endpoint & auth-failure rate limits (requests per 60s window)
+    ai_chat_user_rpm: int = Field(default=15, ge=1, alias="AI_CHAT_USER_RPM")
+    ai_chat_global_rpm: int = Field(default=60, ge=1, alias="AI_CHAT_GLOBAL_RPM")
+    ai_index_user_rpm: int = Field(default=5, ge=1, alias="AI_INDEX_USER_RPM")
+    ai_index_global_rpm: int = Field(default=20, ge=1, alias="AI_INDEX_GLOBAL_RPM")
+    ai_guard_global_rpm: int = Field(default=30, ge=1, alias="AI_GUARD_GLOBAL_RPM")
+    ai_health_ip_rpm: int = Field(default=60, ge=1, alias="AI_HEALTH_IP_RPM")
+    ai_auth_fail_ip_rpm: int = Field(default=10, ge=1, alias="AI_AUTH_FAIL_IP_RPM")
+
+    # Gemini generation, timeout & agentic loop bounds
+    gemini_max_output_tokens: int = Field(
+        default=512, ge=64, le=8192, alias="GEMINI_MAX_OUTPUT_TOKENS"
+    )
+    gemini_timeout_seconds: float = Field(
+        default=15.0, ge=1.0, le=60.0, alias="GEMINI_TIMEOUT_SECONDS"
+    )
+    gemini_max_hops: int = Field(default=3, ge=1, le=10, alias="GEMINI_MAX_HOPS")
+    gemini_max_tool_calls_per_request: int = Field(
+        default=5, ge=1, le=20, alias="GEMINI_MAX_TOOL_CALLS_PER_REQUEST"
+    )
+
+    # FinOps daily & monthly (< $1.00/mo) caps
+    ai_daily_global_request_cap: int = Field(
+        default=80, ge=1, alias="AI_DAILY_GLOBAL_REQUEST_CAP"
+    )
+    ai_daily_user_request_cap: int = Field(
+        default=25, ge=1, alias="AI_DAILY_USER_REQUEST_CAP"
+    )
+    ai_daily_global_token_cap: int = Field(
+        default=120000, ge=100, alias="AI_DAILY_GLOBAL_TOKEN_CAP"
+    )
+    ai_daily_user_token_cap: int = Field(
+        default=30000, ge=100, alias="AI_DAILY_USER_TOKEN_CAP"
+    )
+    ai_monthly_cost_cap_usd: float = Field(
+        default=0.90, ge=0.0001, alias="AI_MONTHLY_COST_CAP_USD"
+    )
+    gemini_est_input_cost_per_1m: float = Field(
+        default=0.15, ge=0.0, alias="GEMINI_EST_INPUT_COST_PER_1M"
+    )
+    gemini_est_output_cost_per_1m: float = Field(
+        default=0.60, ge=0.0, alias="GEMINI_EST_OUTPUT_COST_PER_1M"
+    )
+    ai_daily_index_user_cap: int = Field(
+        default=10, ge=1, alias="AI_DAILY_INDEX_USER_CAP"
+    )
+
     def validate_runtime_secrets(self) -> None:
         """Fail fast in production when required secrets are missing or placeholders."""
         if self.app_env == "production":

@@ -9,6 +9,13 @@
 
 const express = require('express');
 const db = require('../config/database');
+const { getCloudRunIdToken, clearTokenCache } = require('../services/gcpAuth');
+const {
+  copilotChatBurstLimiter,
+  copilotChatDailyLimiter,
+  copilotSyncLimiter,
+  copilotProfileLimiter
+} = require('../middleware/rateLimit');
 
 const router = express.Router();
 
@@ -16,10 +23,25 @@ const getAiServiceUrl = () => (process.env.AI_SERVICE_URL || '').trim().replace(
 const getInternalSecret = () => process.env.INTERNAL_SERVICE_SECRET || '';
 const getAiTimeoutMs = () => Number(process.env.AI_REQUEST_TIMEOUT_MS) || 55000;
 
+const sanitizeUpstreamMessage = (parsed, fallback) => {
+  const raw = parsed && (parsed.detail || parsed.error || parsed.message);
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 300) return fallback;
+  if (
+    /https?:\/\/|bearer\s+|internal_service_secret|private_key|-----begin|aiza[0-9a-z_-]{10,}|traceback|at\s+\S+\s+\(/i.test(
+      trimmed
+    )
+  ) {
+    return fallback;
+  }
+  return trimmed;
+};
+
 async function forwardToAiService(path, payload) {
   const baseUrl = getAiServiceUrl();
   if (!baseUrl) {
-    const err = new Error('AI_SERVICE_URL is not configured');
+    const err = new Error('Servicio de IA temporalmente no disponible');
     err.statusCode = 503;
     err.code = 'AI_SERVICE_UNAVAILABLE';
     throw err;
@@ -27,22 +49,29 @@ async function forwardToAiService(path, payload) {
 
   const secret = getInternalSecret();
   if (!secret) {
-    const err = new Error('INTERNAL_SERVICE_SECRET is not configured');
+    const err = new Error('Servicio de IA temporalmente no disponible');
     err.statusCode = 503;
     err.code = 'AI_SERVICE_UNAVAILABLE';
     throw err;
   }
 
+  const idToken = await getCloudRunIdToken(baseUrl);
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), getAiTimeoutMs());
 
   try {
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Internal-Auth': secret
+    };
+    if (idToken) {
+      headers.Authorization = `Bearer ${idToken}`;
+    }
+
     const response = await fetch(`${baseUrl}${path}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Internal-Auth': secret
-      },
+      headers,
       body: JSON.stringify(payload),
       signal: controller.signal
     });
@@ -52,31 +81,87 @@ async function forwardToAiService(path, payload) {
     try {
       parsed = text ? JSON.parse(text) : {};
     } catch {
-      parsed = { error: text || 'Invalid AI service response' };
+      parsed = { error: 'Invalid AI service response' };
     }
 
     if (!response.ok) {
-      const err = new Error(parsed.detail || parsed.error || 'AI service error');
-      err.statusCode = response.status;
-      err.code = 'AI_SERVICE_ERROR';
+      if (response.status === 401 || response.status === 403) {
+        clearTokenCache();
+        const err = new Error('Servicio de IA temporalmente no disponible');
+        err.statusCode = 503;
+        err.code = 'AI_SERVICE_UNAVAILABLE';
+        throw err;
+      }
+
+      if (response.status === 429) {
+        const err = new Error(
+          sanitizeUpstreamMessage(
+            parsed,
+            'Límite de solicitudes del servicio de IA alcanzado. Intenta de nuevo en un momento.'
+          )
+        );
+        err.statusCode = 429;
+        err.code = 'AI_RATE_LIMIT_EXCEEDED';
+        const retryAfterHeader = response.headers?.get?.('retry-after');
+        if (retryAfterHeader) {
+          err.retryAfter = retryAfterHeader;
+        }
+        throw err;
+      }
+
+      if (response.status === 503) {
+        const rawDetail = String((parsed && (parsed.detail || parsed.error)) || '');
+        const isBudget =
+          parsed?.code === 'AI_BUDGET_EXCEEDED' ||
+          /budget|presupuesto|cost\s*cap|monthly/i.test(rawDetail);
+        const err = new Error(
+          sanitizeUpstreamMessage(
+            parsed,
+            'Servicio de IA temporalmente no disponible por límite operativo'
+          )
+        );
+        err.statusCode = 503;
+        err.code = isBudget ? 'AI_BUDGET_EXCEEDED' : 'AI_SERVICE_UNAVAILABLE';
+        throw err;
+      }
+
+      if (response.status === 504) {
+        const err = new Error('El servicio de IA tardó demasiado en responder');
+        err.statusCode = 504;
+        err.code = 'AI_SERVICE_TIMEOUT';
+        throw err;
+      }
+
+      const status = response.status >= 500 ? 503 : response.status;
+      const err = new Error(
+        sanitizeUpstreamMessage(parsed, 'Error al comunicarse con el servicio de IA')
+      );
+      err.statusCode = status;
+      err.code = status === 503 ? 'AI_SERVICE_UNAVAILABLE' : 'AI_SERVICE_ERROR';
       throw err;
     }
 
     return parsed;
   } catch (error) {
     if (error.name === 'AbortError') {
-      const err = new Error('AI service request timed out');
+      const err = new Error('El servicio de IA tardó demasiado en responder');
       err.statusCode = 504;
       err.code = 'AI_SERVICE_TIMEOUT';
       throw err;
     }
-    throw error;
+    if (error.statusCode) {
+      throw error;
+    }
+    const err = new Error('Servicio de IA temporalmente no disponible');
+    err.statusCode = 503;
+    err.code = 'AI_SERVICE_UNAVAILABLE';
+    throw err;
   } finally {
     clearTimeout(timeout);
   }
 }
 
-router.get('/profile', async (req, res) => {
+router.get('/profile', copilotProfileLimiter, async (req, res) => {
   try {
     const result = await db.query(
       `SELECT u.business_name,
@@ -112,7 +197,7 @@ router.get('/profile', async (req, res) => {
   }
 });
 
-router.put('/profile', async (req, res) => {
+router.put('/profile', copilotProfileLimiter, async (req, res) => {
   try {
     const industry = String(req.body.industry || '').trim().slice(0, 150);
     const description = String(req.body.description || '').trim().slice(0, 4000);
@@ -148,7 +233,7 @@ router.put('/profile', async (req, res) => {
   }
 });
 
-router.post('/sync-knowledge', async (req, res) => {
+router.post('/sync-knowledge', copilotSyncLimiter, async (req, res) => {
   try {
     const syncRes = await forwardToAiService('/v1/index', {
       user_id: req.user.id
@@ -159,6 +244,9 @@ router.post('/sync-knowledge', async (req, res) => {
     });
   } catch (error) {
     const status = error.statusCode || 502;
+    if (error.retryAfter) {
+      res.setHeader('Retry-After', String(error.retryAfter));
+    }
     return res.status(status).json({
       success: false,
       error: error.message || 'No se pudo sincronizar la base vectorial',
@@ -167,7 +255,7 @@ router.post('/sync-knowledge', async (req, res) => {
   }
 });
 
-router.post('/chat', async (req, res) => {
+router.post('/chat', copilotChatBurstLimiter, copilotChatDailyLimiter, async (req, res) => {
   try {
     const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
     if (!message || message.length > 2000) {
@@ -209,6 +297,9 @@ router.post('/chat', async (req, res) => {
     });
   } catch (error) {
     const status = error.statusCode || 502;
+    if (error.retryAfter) {
+      res.setHeader('Retry-After', String(error.retryAfter));
+    }
     return res.status(status).json({
       success: false,
       error: error.message || 'No se pudo procesar la consulta en ADIA Copilot',

@@ -18,6 +18,7 @@ const {
   rateLimitLogin,
   clearLoginAttempts
 } = require('../middleware/auth');
+const { authIpLimiter, authSensitiveIpLimiter } = require('../middleware/rateLimit');
 
 const router = express.Router();
 
@@ -34,7 +35,7 @@ const normalizeEmail = (email) =>
 /**
  * POST /api/auth/register
  */
-router.post('/register', rateLimitLogin(), async (req, res) => {
+router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
   const client = await db.connect();
 
   try {
@@ -148,7 +149,7 @@ router.post('/register', rateLimitLogin(), async (req, res) => {
 /**
  * POST /api/auth/login
  */
-router.post('/login', rateLimitLogin(), async (req, res) => {
+router.post('/login', authIpLimiter, rateLimitLogin(), async (req, res) => {
   try {
     const { email, password, rememberMe } = req.body;
     const normalizedEmail = normalizeEmail(email);
@@ -263,7 +264,7 @@ router.post('/logout', requireAuth, logAudit('LOGOUT'), async (req, res) => {
 /**
  * POST /api/auth/refresh
  */
-router.post('/refresh', async (req, res) => {
+router.post('/refresh', authSensitiveIpLimiter, async (req, res) => {
   try {
     const { refreshToken } = req.body;
 
@@ -311,7 +312,7 @@ router.post('/refresh', async (req, res) => {
 /**
  * POST /api/auth/login-with-remember
  */
-router.post('/login-with-remember', rateLimitLogin(), async (req, res) => {
+router.post('/login-with-remember', authIpLimiter, rateLimitLogin(), async (req, res) => {
   try {
     const { rememberToken } = req.body;
 
@@ -531,7 +532,7 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
 /**
  * POST /api/auth/forgot-password
  */
-router.post('/forgot-password', rateLimitLogin(), async (req, res) => {
+router.post('/forgot-password', authIpLimiter, rateLimitLogin(), async (req, res) => {
   try {
     const normalizedEmail = normalizeEmail(req.body?.email);
 
@@ -584,7 +585,7 @@ router.post('/forgot-password', rateLimitLogin(), async (req, res) => {
 /**
  * POST /api/auth/reset-password
  */
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', authSensitiveIpLimiter, async (req, res) => {
   const client = await db.connect();
 
   try {

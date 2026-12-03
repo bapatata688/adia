@@ -29,8 +29,18 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 
+# Secrets, GCP Service Account keys, and private certificates
+*service-account*.json
+*service_account*.json
+gcp-key*.json
+*credentials*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
 # Local/private docs (not tracked)
-USER_ACTION_GUIDE.md
+USER_ACTION_GUIDE*.md
 specs/ROADMAP_LAKEHOUSE.md
 STAFF_SWE_INTERVIEW_MANUAL*.md
 STAFF_SWE_INTERVIEW_MANUAL*.pdf

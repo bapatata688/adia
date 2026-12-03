@@ -18,6 +18,48 @@ services:
         value: "14"
       - key: ENFORCE_TRIAL
         value: "false"
+      - key: RATE_LIMIT_GLOBAL_MAX
+        value: "120"
+      - key: RATE_LIMIT_GLOBAL_WINDOW_MS
+        value: "60000"
+      - key: AUTH_IP_RATE_LIMIT_MAX
+        value: "20"
+      - key: AUTH_IP_RATE_LIMIT_WINDOW_MS
+        value: "900000"
+      - key: AUTH_SENSITIVE_IP_RATE_LIMIT_MAX
+        value: "10"
+      - key: AUTH_SENSITIVE_IP_RATE_LIMIT_WINDOW_MS
+        value: "900000"
+      - key: RATE_LIMIT_API_MAX
+        value: "90"
+      - key: RATE_LIMIT_API_WINDOW_MS
+        value: "60000"
+      - key: COPILOT_CHAT_RATE_LIMIT_MAX
+        value: "10"
+      - key: COPILOT_CHAT_RATE_LIMIT_WINDOW_MS
+        value: "60000"
+      - key: COPILOT_CHAT_DAILY_LIMIT
+        value: "40"
+      - key: COPILOT_CHAT_DAILY_WINDOW_MS
+        value: "86400000"
+      - key: COPILOT_SYNC_RATE_LIMIT_MAX
+        value: "3"
+      - key: COPILOT_SYNC_RATE_LIMIT_WINDOW_MS
+        value: "60000"
+      - key: COPILOT_PROFILE_RATE_LIMIT_MAX
+        value: "30"
+      - key: COPILOT_PROFILE_RATE_LIMIT_WINDOW_MS
+        value: "60000"
+      - key: AI_REQUEST_TIMEOUT_MS
+        value: "55000"
+      - key: REQUIRE_GCP_IAM_AUTH
+        value: "true"
+      - key: AI_SERVICE_URL
+        sync: false
+      - key: INTERNAL_SERVICE_SECRET
+        sync: false
+      - key: GCP_SERVICE_ACCOUNT_JSON
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: FRONTEND_URL

@@ -36,6 +36,20 @@ function Copilot({ onNavigate }) {
   const [syncMessage, setSyncMessage] = useState('');
   const [profileError, setProfileError] = useState('');
 
+  const formatCopilotError = (err) => {
+    const status = err?.status || err?.response?.status;
+    const serverMsg = err?.response?.data?.error || err?.message || '';
+    if (status === 429) {
+      return serverMsg ? `${t('copilot.rateLimited')} (${serverMsg})` : t('copilot.rateLimited');
+    }
+    if (status === 503) {
+      return serverMsg
+        ? `${t('copilot.serviceUnavailable')} (${serverMsg})`
+        : t('copilot.serviceUnavailable');
+    }
+    return serverMsg || 'Error';
+  };
+
   useEffect(() => {
     setMessages((prev) =>
       prev.length === 0
@@ -116,7 +130,7 @@ function Copilot({ onNavigate }) {
         }
       ]);
     } catch (err) {
-      setChatError(err.message || 'Error');
+      setChatError(formatCopilotError(err));
     } finally {
       setSending(false);
     }
@@ -134,7 +148,7 @@ function Copilot({ onNavigate }) {
       const chunks = syncRes.data?.data?.chunks_indexed ?? 0;
       setSyncMessage(`${t('copilot.syncSuccess')}: ${chunks} ${t('copilot.chunksSuffix')}`);
     } catch (err) {
-      setProfileError(err.message || 'Error');
+      setProfileError(formatCopilotError(err));
     } finally {
       setSyncing(false);
     }

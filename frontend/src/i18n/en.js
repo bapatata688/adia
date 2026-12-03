@@ -268,7 +268,9 @@ const en = {
     saveAndSync: 'Save & Sync pgvector',
     syncing: 'Indexing into pgvector...',
     syncSuccess: 'Profile saved & indexed',
-    chunksSuffix: 'vector chunks updated'
+    chunksSuffix: 'vector chunks updated',
+    rateLimited: 'Too many Copilot requests or rate limit reached. Please wait a moment and try again.',
+    serviceUnavailable: 'AI Copilot service is temporarily unavailable or reached its operating budget cap.'
   }
 };
 

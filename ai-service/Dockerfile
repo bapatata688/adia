@@ -33,4 +33,4 @@ RUN if [ -n "$GUARD_HF_REPO" ]; then \
 USER appuser
 EXPOSE 8080
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --workers 1 --limit-concurrency 20 --timeout-keep-alive 5"]

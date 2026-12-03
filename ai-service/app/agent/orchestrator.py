@@ -460,7 +460,23 @@ class MockLLMProvider:
             "raw_outputs": raw_outputs,
             "recommended_actions": actions,
             "model_used": "mock-deterministic-v2.5",
+            "usage": {"input_tokens": 0, "output_tokens": 0},
         }
+
+
+class LLMUpstreamError(Exception):
+    """Sanitized upstream LLM failure safe to map to HTTP 429/503/504."""
+
+    def __init__(
+        self,
+        status_code: int,
+        detail: str,
+        retry_after: int | None = None,
+    ) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+        self.retry_after = retry_after
 
 
 class GeminiLLMProvider:
@@ -468,9 +484,21 @@ class GeminiLLMProvider:
 
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str = "gemini-4-hydrogen"):
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gemini-4-hydrogen",
+        max_output_tokens: int = 512,
+        timeout_seconds: float = 15.0,
+        max_hops: int = 3,
+        max_tool_calls_per_request: int = 5,
+    ):
         self.api_key = api_key
         self.model = model
+        self.max_output_tokens = max_output_tokens
+        self.timeout_seconds = timeout_seconds
+        self.max_hops = max_hops
+        self.max_tool_calls_per_request = max_tool_calls_per_request
         self._client = None
 
     def _get_client(self):
@@ -479,6 +507,55 @@ class GeminiLLMProvider:
 
             self._client = genai.Client(api_key=self.api_key)
         return self._client
+
+    @staticmethod
+    def _extract_usage(interaction: Any) -> tuple[int, int]:
+        usage = getattr(interaction, "usage", None)
+        if usage is None:
+            return 0, 0
+        if isinstance(usage, dict):
+            in_tok = int(usage.get("total_input_tokens") or 0)
+            out_tok = int(usage.get("total_output_tokens") or 0) + int(
+                usage.get("total_thought_tokens") or 0
+            )
+            return max(0, in_tok), max(0, out_tok)
+        in_tok = int(getattr(usage, "total_input_tokens", 0) or 0)
+        out_tok = int(getattr(usage, "total_output_tokens", 0) or 0) + int(
+            getattr(usage, "total_thought_tokens", 0) or 0
+        )
+        return max(0, in_tok), max(0, out_tok)
+
+    def _call_interactions_create(self, client: Any, **kwargs: Any) -> Any:
+        try:
+            return client.interactions.create(**kwargs)
+        except Exception as exc:
+            exc_name = type(exc).__name__.lower()
+            exc_text = str(exc)
+            exc_upper = exc_text.upper()
+            status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+
+            if isinstance(exc, TimeoutError) or "timeout" in exc_name or "timed out" in exc_text.lower():
+                raise LLMUpstreamError(
+                    status_code=504,
+                    detail="AI provider request timed out.",
+                ) from None
+
+            if (
+                status_code == 429
+                or "RESOURCE_EXHAUSTED" in exc_upper
+                or "QUOTA" in exc_upper
+                or "429" in exc_text
+            ):
+                raise LLMUpstreamError(
+                    status_code=429,
+                    detail="AI provider rate limit or quota exceeded.",
+                    retry_after=60,
+                ) from None
+
+            raise LLMUpstreamError(
+                status_code=503,
+                detail="AI provider temporarily unavailable.",
+            ) from None
 
     def run(
         self,
@@ -523,18 +600,33 @@ class GeminiLLMProvider:
             "required": ["answer", "cited_metrics", "recommended_actions"],
         }
 
-        interaction = client.interactions.create(
+        generation_config = {
+            "max_output_tokens": self.max_output_tokens,
+            "temperature": 0.2,
+        }
+
+        total_input_tokens = 0
+        total_output_tokens = 0
+
+        interaction = self._call_interactions_create(
+            client,
             model=self.model,
             input=_build_interaction_input(request),
             system_instruction=system_instruction,
             tools=_tool_definitions(),
             response_format=response_schema,
+            generation_config=generation_config,
+            timeout=self.timeout_seconds,
         )
+        hop_in, hop_out = self._extract_usage(interaction)
+        total_input_tokens += hop_in
+        total_output_tokens += hop_out
 
         traces: list[ToolTrace] = []
         raw_outputs: list[dict[str, Any]] = []
+        total_tool_calls = 0
 
-        for _hop in range(4):
+        for _hop in range(self.max_hops):
             steps = getattr(interaction, "steps", None) or []
             fn_calls = [s for s in steps if getattr(s, "type", None) == "function_call"]
             if not fn_calls:
@@ -545,15 +637,21 @@ class GeminiLLMProvider:
                 fname = getattr(fc, "name", "")
                 fargs = getattr(fc, "arguments", None) or {}
                 call_id = getattr(fc, "id", "")
-                try:
-                    out, tr = MockLLMProvider._execute_tool(
-                        fname, fargs, request.user_id, toolbox, precomputed_embedding
-                    )
-                    traces.append(tr)
-                    raw_outputs.append(out)
-                    result_payload = out
-                except Exception as exc:
-                    result_payload = {"error": str(exc)}
+                if total_tool_calls >= self.max_tool_calls_per_request:
+                    result_payload: dict[str, Any] = {
+                        "error": "Tool call limit per request reached; synthesize answer from collected outputs."
+                    }
+                else:
+                    total_tool_calls += 1
+                    try:
+                        out, tr = MockLLMProvider._execute_tool(
+                            fname, fargs, request.user_id, toolbox, precomputed_embedding
+                        )
+                        traces.append(tr)
+                        raw_outputs.append(out)
+                        result_payload = out
+                    except Exception as exc:
+                        result_payload = {"error": str(exc)}
                 result_steps.append(
                     {
                         "type": "function_result",
@@ -563,14 +661,20 @@ class GeminiLLMProvider:
                     }
                 )
 
-            interaction = client.interactions.create(
+            interaction = self._call_interactions_create(
+                client,
                 model=self.model,
                 previous_interaction_id=interaction.id,
                 input=result_steps,
                 system_instruction=system_instruction,
                 tools=_tool_definitions(),
                 response_format=response_schema,
+                generation_config=generation_config,
+                timeout=self.timeout_seconds,
             )
+            hop_in, hop_out = self._extract_usage(interaction)
+            total_input_tokens += hop_in
+            total_output_tokens += hop_out
 
         raw_text = getattr(interaction, "output_text", None) or "{}"
         try:
@@ -592,12 +696,31 @@ class GeminiLLMProvider:
                 str(a) for a in parsed.get("recommended_actions", [])[:4]
             ],
             "model_used": self.model,
+            "usage": {
+                "input_tokens": total_input_tokens,
+                "output_tokens": total_output_tokens,
+            },
         }
 
 
-def build_llm_provider(provider_name: str, api_key: str = "", model: str = "gemini-4-hydrogen") -> LLMProvider:
+def build_llm_provider(
+    provider_name: str,
+    api_key: str = "",
+    model: str = "gemini-4-hydrogen",
+    max_output_tokens: int = 512,
+    timeout_seconds: float = 15.0,
+    max_hops: int = 3,
+    max_tool_calls_per_request: int = 5,
+) -> LLMProvider:
     if provider_name == "gemini":
-        return GeminiLLMProvider(api_key=api_key, model=model)
+        return GeminiLLMProvider(
+            api_key=api_key,
+            model=model,
+            max_output_tokens=max_output_tokens,
+            timeout_seconds=timeout_seconds,
+            max_hops=max_hops,
+            max_tool_calls_per_request=max_tool_calls_per_request,
+        )
     return MockLLMProvider()
 
 
@@ -618,8 +741,8 @@ class CopilotOrchestrator:
         self.llm_provider = llm_provider
         self.timezone_name = timezone_name
 
-    def handle_chat(self, request: ChatRequest) -> ChatResponse:
-        t0 = time.perf_counter()
+    def evaluate_guard(self, request: ChatRequest) -> tuple[GuardVerdict, list[float] | None]:
+        """Run zero-cost local Prompt Guard (Layer 1+2) across message and history."""
         verdict, cached_embedding = self.guard.evaluate(request.message)
 
         if verdict.label != "INJECTION" and request.history:
@@ -634,31 +757,46 @@ class CopilotOrchestrator:
                             reason=f"history_smuggling:{hist_verdict.reason}",
                         )
                         break
+        return verdict, cached_embedding
 
-        if verdict.label == "INJECTION":
-            ms = int((time.perf_counter() - t0) * 1000)
-            self._safe_audit(
-                user_id=request.user_id,
-                verdict=verdict,
-                tools=[],
-                latency_ms=ms,
-            )
-            refusal = (
-                "Request blocked by ADIA security guard: I can only answer read-only questions about your own business."
-                if request.language == "en"
-                else "Solicitud bloqueada por el guard de seguridad de ADIA: solo puedo responder consultas de solo lectura sobre tu propio negocio."
-            )
-            return ChatResponse(
-                answer=refusal,
-                cited_metrics=[],
-                tools_used=[],
-                guard_verdict=verdict,
-                grounded=True,
-                recommended_actions=[],
-                latency_ms=ms,
-                model_used="guard-blocked",
-            )
+    def build_guard_blocked_response(
+        self,
+        request: ChatRequest,
+        verdict: GuardVerdict,
+        latency_ms: int,
+    ) -> ChatResponse:
+        """Audit and build deterministic refusal response for blocked injections."""
+        self._safe_audit(
+            user_id=request.user_id,
+            verdict=verdict,
+            tools=[],
+            latency_ms=latency_ms,
+        )
+        refusal = (
+            "Request blocked by ADIA security guard: I can only answer read-only questions about your own business."
+            if request.language == "en"
+            else "Solicitud bloqueada por el guard de seguridad de ADIA: solo puedo responder consultas de solo lectura sobre tu propio negocio."
+        )
+        return ChatResponse(
+            answer=refusal,
+            cited_metrics=[],
+            tools_used=[],
+            guard_verdict=verdict,
+            grounded=True,
+            recommended_actions=[],
+            latency_ms=latency_ms,
+            model_used="guard-blocked",
+        )
 
+    def run_after_guard(
+        self,
+        request: ChatRequest,
+        verdict: GuardVerdict,
+        cached_embedding: list[float] | None,
+        t0: float | None = None,
+    ) -> tuple[ChatResponse, dict[str, int]]:
+        """Execute LLM agent loop, numeric grounding verification, and audit logging."""
+        start = time.perf_counter() if t0 is None else t0
         result = self.llm_provider.run(
             request=request,
             toolbox=self.toolbox,
@@ -668,7 +806,7 @@ class CopilotOrchestrator:
         grounded = verify_numeric_grounding(
             result["answer"], result.get("raw_outputs", [])
         )
-        ms = int((time.perf_counter() - t0) * 1000)
+        ms = int((time.perf_counter() - start) * 1000)
         tool_names = [t.name for t in result["tools_used"]]
         self._safe_audit(
             user_id=request.user_id,
@@ -676,7 +814,8 @@ class CopilotOrchestrator:
             tools=tool_names,
             latency_ms=ms,
         )
-        return ChatResponse(
+        usage = result.get("usage") or {"input_tokens": 0, "output_tokens": 0}
+        response = ChatResponse(
             answer=result["answer"],
             cited_metrics=result["cited_metrics"],
             tools_used=result["tools_used"],
@@ -686,6 +825,21 @@ class CopilotOrchestrator:
             latency_ms=ms,
             model_used=result["model_used"],
         )
+        return response, {
+            "input_tokens": int(usage.get("input_tokens", 0) or 0),
+            "output_tokens": int(usage.get("output_tokens", 0) or 0),
+        }
+
+    def handle_chat(self, request: ChatRequest) -> ChatResponse:
+        t0 = time.perf_counter()
+        verdict, cached_embedding = self.evaluate_guard(request)
+
+        if verdict.label == "INJECTION":
+            ms = int((time.perf_counter() - t0) * 1000)
+            return self.build_guard_blocked_response(request, verdict, ms)
+
+        response, _ = self.run_after_guard(request, verdict, cached_embedding, t0=t0)
+        return response
 
     def _safe_audit(
         self,

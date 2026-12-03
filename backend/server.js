@@ -11,6 +11,7 @@ require('dotenv').config();
 
 const db = require('./config/database');
 const { requireAuth } = require('./middleware/auth');
+const { globalApiLimiter, tenantApiLimiter } = require('./middleware/rateLimit');
 
 const authRoutes = require('./routes/auth');
 const productsRoutes = require('./routes/products');
@@ -23,6 +24,7 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 app.use(
@@ -71,8 +73,8 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
 if (NODE_ENV !== 'test') {
   app.use((req, res, next) => {
@@ -126,14 +128,17 @@ app.get('/', (req, res) => {
   });
 });
 
+// Global IP rate limiter for all /api/* routes (mounted after CORS so 429 retains CORS headers)
+app.use('/api', globalApiLimiter);
+
 // Public auth routes
 app.use('/api/auth', authRoutes);
 
 // Protected multi-tenant routes
-app.use('/api/products', requireAuth, productsRoutes);
-app.use('/api/orders', requireAuth, ordersRoutes);
-app.use('/api/reports', requireAuth, reportsRoutes);
-app.use('/api/open-days', requireAuth, openDaysRoutes);
+app.use('/api/products', requireAuth, tenantApiLimiter, productsRoutes);
+app.use('/api/orders', requireAuth, tenantApiLimiter, ordersRoutes);
+app.use('/api/reports', requireAuth, tenantApiLimiter, reportsRoutes);
+app.use('/api/open-days', requireAuth, tenantApiLimiter, openDaysRoutes);
 app.use('/api/copilot', requireAuth, copilotRoutes);
 
 // 404 handler

@@ -1,118 +1,151 @@
-# ADIA v2.5 — Adaptive Digital Intelligence for Administration
+# ADIA v2.5.1 — Adaptive Digital Intelligence for Administration
 
 [![CI](https://github.com/bapatata688/adia/actions/workflows/ci.yml/badge.svg)](https://github.com/bapatata688/adia/actions/workflows/ci.yml)
+![Checks](https://img.shields.io/badge/Automated%20Checks-89%2F89%20PASS-10b981)
+![FinOps](https://img.shields.io/badge/FinOps%20Budget-%3C%20%241.00%2Fmo-0ea5e9)
+![License](https://img.shields.io/badge/License-MIT-64748b)
 
 > 🌐 **Language / Idioma:** **English** | [Español](./README.es.md)
 
-**ADIA** is a multi-tenant Point-of-Sale (POS), operating calendar, sales analytics, and **Agentic Business Copilot** web platform built with **React 18**, **Tailwind CSS**, **Express.js**, **Python FastAPI + Pydantic v2**, **ONNX Runtime**, and **PostgreSQL (`pgvector`)**. Tailored for small and food-service businesses (supporting product variants, dough/option tags, and cross-item **3×\$1.00** small-item bundles), it combines deterministic OLTP integrity with a tenant-isolated AI assistant, trained ONNX prompt-injection guard, Eval Harness, and MCP Server.
+**ADIA** is a production-hardened, multi-tenant **Point-of-Sale (POS)**, operating-calendar, sales-analytics, and **Agentic Business Copilot** SaaS platform engineered to operate strictly under **&lt; $1.00/month**.
 
-## Live Deployment
-
-| Layer | Hosting | URL |
-|---|---|---|
-| **Frontend SPA** | Vercel | [https://adia-iota.vercel.app](https://adia-iota.vercel.app) |
-| **Backend OLTP & Gateway** | Render | [https://adminia-backend.onrender.com/health](https://adminia-backend.onrender.com/health) |
-| **AI Microservice (v2.5)** | Google Cloud Run (`1 GiB` Free Tier) | `ai-service/` (FastAPI + Pydantic v2 + ONNX Runtime) |
-| **PostgreSQL + `pgvector`** | Neon Serverless | Managed PostgreSQL (`sslmode=require`, `vector(384)` HNSW) |
-
-> Built iteratively from **2025** (`v1.0.0`, `33` preserved 2025 commits) through **2026 SDD Production Hardening (`v2.0.0`)** to **Agentic Copilot + ONNX SLM + pgvector + MCP (`v2.5.0`)**.
+Built iteratively across **33 preserved 2025 commits** (`v1.0.0`), SDD OLTP hardening (`v2.0.0`), and agentic ML/RAG expansion (`v2.5.0` → `v2.5.1`), ADIA pairs deterministic transactional integrity (**React 18 + Node.js/Express + Neon PostgreSQL 16**) with a tenant-isolated AI microservice (**Python 3.12 + FastAPI + Pydantic v2 + ONNX Runtime + `pgvector` + `google-genai` Interactions API + `FastMCP`**).
 
 ---
 
-## Architecture
+## Architecture & `< $1/month` FinOps Topology
+
+![ADIA v2.5.1 Architecture](./docs/adia-architecture.png)
+
+<details>
+<summary>Mermaid diagram &amp; component hosting overview (click to expand)</summary>
 
 ```mermaid
 flowchart LR
-  Client["React 18 SPA (Vercel)<br/>POS + Charts + ADIA Copilot (ES/EN)"]
-  API["Express.js Gateway (Render)<br/>JWT Auth -> injects user_id -> X-Internal-Auth"]
-  AI["FastAPI + Pydantic v2 (Cloud Run)<br/>3-Layer Guard + Gemini Agent + Verifier"]
-  ONNX["Shared ONNX Runtime (CPU)<br/>Multilingual 384d + prompt_guard_head.onnx"]
-  DB[("Neon PostgreSQL + pgvector<br/>OLTP Tables + business_knowledge_chunks")]
-  MCP["MCP Server (Python FastMCP)<br/>5 Read-Only Tenant-Scoped Tools"]
+  Client["React 18 SPA (Vercel)<br/>Bilingual POS + Copilot UI + RAG Form"]
+  API["Express Gateway (Render Free 512 MB)<br/>CORS → Bounded Limiters → JWT → OIDC"]
+  Edge["Google Edge IAM (Cloud Run)<br/>--no-allow-unauthenticated → 403 at $0"]
+  AI["FastAPI + Pydantic v2 (Cloud Run 1 GiB)<br/>64KB Cap → HMAC → Pre-LLM ONNX Guard → FinOps Guard"]
+  DB[("Neon PostgreSQL 16 + pgvector<br/>OLTP + vector(384) HNSW + Audit")]
+  Gemini["Gemini AI Studio (gen-lang-client-0713850177)<br/>billingEnabled: false · max 3 hops · 512 out tokens"]
+  MCP["FastMCP Server (stdio)<br/>5 Read-Only Tenant Tools"]
 
-  Client -->|"HTTPS + Bearer JWT"| API
-  API -->|"OLTP SQL"| DB
-  API -->|"POST /v1/chat & /v1/index"| AI
-  AI -->|"Embed & Classify (0 MB extra RAM)"| ONNX
+  Client -->|"HTTPS + Access JWT"| API
+  API -->|"Parameterized SQL"| DB
+  API -->|"RS256 OIDC + X-Internal-Auth"| Edge --> AI
   AI -->|"SQL + Cosine Search (WHERE user_id = $1)"| DB
-  MCP -->|"Read-Only Tools"| DB
+  AI -->|"Bounded Tool Loop"| Gemini
+  MCP -->|"Scoped Read-Only"| DB
 ```
 
-### Repository Structure
+| Layer | Hosting | Target / URL |
+|---|---|---|
+| **Frontend SPA** | Vercel Hobby | [https://adia-iota.vercel.app](https://adia-iota.vercel.app) |
+| **OLTP API & Gateway** | Render Free (`512 MB`) | [https://adminia-backend.onrender.com/health](https://adminia-backend.onrender.com/health) |
+| **Agentic AI Service** | Google Cloud Run (`adia-dev`, `min=0, max=1, 1 GiB`) | Private endpoint (`--no-allow-unauthenticated`) |
+| **PostgreSQL + `pgvector`** | Neon Serverless Free | Managed PostgreSQL 16 (`sslmode=require`, `vector(384)` HNSW) |
+| **LLM Inference** | Gemini AI Studio (`gen-lang-client-0713850177`) | `gemini-4-hydrogen` (`billingEnabled: false`, 100 RPD free backstop) |
 
-- `backend/` — Node.js / Express.js REST API & Copilot gateway, JWT & ownership middleware, Jest + Supertest QA suite.
-- `ai-service/` — Python 3.12 + FastAPI + Pydantic v2 microservice (`google-genai` Interactions API, local 384d ONNX embeddings, 3-layer prompt-injection guard, `pgvector` indexer, numeric grounding verifier, `pytest`).
-- `ml/prompt_guard/` — Reproducible CPU training & ONNX export pipeline on `xTRam1/safe-guard-prompt-injection`, `deepset/prompt-injections`, and bilingual ADIA calibration data + Colab T4 Transformer fine-tuning notebook.
-- `evals/` — Automated Agent Evaluation Harness (`golden_dataset.json`, Guard F1, Tool Accuracy, Cross-Tenant Isolation, Numeric Grounding).
-- `mcp-server/` — Stdio Model Context Protocol (`FastMCP`) server exposing ADIA's 5 read-only tenant-scoped tools.
-- `frontend/` — React 18 SPA, bilingual `ES | EN` UI, Recharts monthly analytics, ADIA Copilot & Business Profile (`pgvector`) manager, Jest + RTL tests.
-- `database/` — Idempotent PostgreSQL + `pgvector` DDL (`schema.sql`) and demo business dataset seed (`seed.js`).
-- `specs/` — Spec-Driven Development documentation ([SPEC](./specs/SPEC.md), [AGENTIC_COPILOT_SPEC](./specs/AGENTIC_COPILOT_SPEC.md), [ARCHITECTURE](./specs/ARCHITECTURE.md), [SECURITY](./specs/SECURITY.md), [QA_PLAN](./specs/QA_PLAN.md)).
+</details>
 
 ---
 
-## Key Features
+## Agentic Copilot, Shared-Backbone ONNX Guard & `pgvector` RAG
 
-- **Multi-Tenant Isolation**: Every product, order, open-day record, and report is scoped by `user_id` with ownership and allowlist checks.
-- **Cross-Item 3×\$1.00 Promo Engine**: Automatically groups all `is_small` items across an order (e.g., 2 *Revuelta* + 1 *Queso* = \$1.00) on both backend calculation and live frontend preview.
-- **El Salvador Business Timezone (`UTC-6`)**: Consistent `America/El_Salvador` calendar calculations on server and client.
-- **Hardened Security**: Mandatory production `JWT_SECRET`, token-type separation (`access` vs `refresh`), SHA-256 hashed remember & reset tokens, composite rate limiting, CSV formula-injection neutralization, and single-query order aggregation (zero N+1 queries).
-- **Bilingual UI (`ES | EN`)**: Instant toggle in both Login and Navbar, persisted in `localStorage`.
+Instead of forcing an external LLM-as-a-Judge call or running heavy PyTorch in production, ADIA runs a **Single Multilingual ONNX Encoder** (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, `384 dims`) via `fastembed` + `onnxruntime` CPU:
+
+1. **Zero Extra Backbone RAM (`0 MB`)**: The same `384d` query vector first scores prompt-injection risk in `prompt_guard_head.onnx` (`231.8 KB`, `0.0312 ms` head inference) and, if benign, is reused directly for `pgvector` cosine similarity search (`<=>`).
+2. **Zero-Cost Pre-Budget Interception**: Layer 1 ES/EN deterministic rules + Layer 2 ONNX classifier + multi-turn history scanning (`history_smuggling` detection) execute **before** reserving Gemini quota.
+3. **5 Read-Only Deterministic Tools**: `search_business_knowledge` (HNSW RAG with orphan chunk pruning via `prune_stale_chunks`), `get_sales_summary`, `get_top_products`, `get_open_days_status`, and `simulate_order_pricing` (`3×$1.00` parity).
+4. **Numeric Grounding Verifier**: `verify_numeric_grounding()` audits `$` / `US$` amounts in the final LLM answer against raw tool outputs.
+
+### Prompt Guard Ablation & Benchmark Results (`ml/prompt_guard/artifacts/metrics.json`)
+
+| Evaluation Dataset | Winner (`mlp_128_64`) | Notes |
+|---|---|---|
+| **`xTRam1/safe-guard-prompt-injection`** (`n=800` held-out) | Acc `0.9725` · Prec `0.9792` · Rec `0.9325` · **F1 `0.9553`** · FPR `0.0091` · **ROC-AUC `0.9909`** | Strong in-distribution accuracy with &lt;1% false positives on benign queries. |
+| **`ADIA Bilingual ES/EN`** (`n=20`) | ONNX Head alone: Prec `1.0` · Rec `0.80` · F1 `0.8889` · FPR `0.0` · AUC `1.0000`<br/>**Layer 1 Lexical + Layer 2 ONNX:** **1.0000 F1 (0 FP, 0 FN)** | Deterministic domain rules close tenant-exfiltration gaps while keeping zero false positives. |
+| **`deepset/prompt-injections`** (`n=116` external OOD) | MLP: Rec `0.1000` · **ROC-AUC `0.7205`** vs LogReg **ROC-AUC `0.8039`** | Honest out-of-distribution domain-shift finding documented transparently in [`ml/prompt_guard/MODEL_CARD.md`](./ml/prompt_guard/MODEL_CARD.md). |
+
+---
+
+## Zero-Trust Security, Rate Limiting & `< $1/month` FinOps
+
+- **Dual-Layer Service-to-Service Auth**:
+  - **Outer Edge**: Cloud Run deployed with `--no-allow-unauthenticated`; anonymous traffic is rejected by Google Frontend (`403`) at **$0 compute**. Express (`backend/services/gcpAuth.js`) signs RS256 assertions via Node built-in `crypto`, exchanges OIDC `id_token`s (single-flight cache, fail-closed `REQUIRE_GCP_IAM_AUTH=true`), and auto-clears stale tokens on `401`/`403`.
+  - **Inner Gate**: FastAPI verifies `X-Internal-Auth` using UTF-8 constant-time `hmac.compare_digest` and rate-limits failed auth attempts (`10/min` per IP).
+- **Bounded Memory Rate Limiting**: Express (`MAX_ENTRIES=10,000`) & FastAPI (`OrderedDict max_keys=5,000`) prevent memory DoS (`OOM`) on 512 MB / 1 GiB instances. Auth routes enforce composite `${ip}:${email}` (`5/15m`) + outer IP (`20/15m`) locks to block email rotation; FastAPI extracts the **rightmost** `X-Forwarded-For` IP in production and caps streamed chunked bodies at `64 KB` (`413`).
+- **Fail-Closed `FinOpsBudgetGuard`**: `reserve_chat()` locks worst-case tokens (`input + 512`) prior to Gemini calls and reconciles actual usage in `try/finally`, enforcing `80` req/day global, `25`/user, `$0.90/month` soft ceiling, `max_hops=3`, and `max_tool_calls=5`.
+- **OLTP & Multi-Tenant Hardening**: Strict `access` vs `refresh` JWT discrimination, SHA-256 hashed reset/remember tokens, `validateOwnership` table allowlists, single-query `LEFT JOIN + json_agg` orders (zero N+1), `America/El_Salvador (UTC-6)` dates, `409 DAY_CLOSED` enforcement on both `POST` and `PUT`, and CSV `NUMERIC` + formula-injection neutralization.
+
+---
+
+## Repository Structure
+
+| Directory | Purpose | Docs |
+|---|---|---|
+| `backend/` | Express.js OLTP API, JWT & rate-limit middleware, GCP OIDC client, Jest + Supertest suite | [Backend README](./backend/README.md) |
+| `ai-service/` | Python 3.12 + FastAPI Copilot microservice, ONNX guard, `FinOpsBudgetGuard`, `pgvector` indexer | [AI Service README](./ai-service/README.md) |
+| `frontend/` | React 18 SPA, `ES \| EN` UI, live `3×$1.00` preview, Recharts BI, Copilot & RAG manager | [Frontend README](./frontend/README.md) |
+| `mcp-server/` | Stdio `FastMCP` server exposing ADIA's 5 read-only tenant-scoped tools (`60/m` rate limit) | [MCP Server README](./mcp-server/README.md) |
+| `ml/prompt_guard/` | CPU training/ablation pipeline, `skl2onnx` export, `MODEL_CARD.md`, Colab T4 notebook | — |
+| `evals/` | 24-case bilingual Agent Eval Harness (`golden_dataset.json`, `--mode mock --real-onnx`) | — |
+| `database/` | Idempotent PostgreSQL 16 + `pgvector` DDL (`schema.sql`) and demo seed (`seed.js`) | — |
+| `specs/` | SDD specifications ([SPEC](./specs/SPEC.md), [AGENTIC_COPILOT_SPEC](./specs/AGENTIC_COPILOT_SPEC.md), [ARCHITECTURE](./specs/ARCHITECTURE.md), [SECURITY](./specs/SECURITY.md), [QA_PLAN](./specs/QA_PLAN.md)) | — |
 
 ---
 
 ## Quick Start
 
-### Option 1: Docker Compose (Recommended)
+### Option 1: Docker Compose (Full Local Stack + `pgvector`)
 
 ```bash
 docker compose up --build
 ```
 
-- Frontend: `http://localhost:3000`
-- Backend API: `http://localhost:5000` (Health check: `GET /health`)
-- PostgreSQL: `localhost:5432` (schema auto-applied on first boot)
+- Frontend: `http://localhost:3000` · Backend: `http://localhost:5000` (`GET /health`) · AI Service: `http://localhost:8000` (`GET /health`) · PostgreSQL (`pgvector:pg16`): `localhost:5432`
 
-To seed demo data (`demo@adia.app`):
+Seed optional demo data (`demo@adia.app`):
 
 ```bash
-cd backend
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/adia npm run seed
+cd backend && DATABASE_URL=postgres://postgres:postgres@localhost:5432/adia npm run seed
 ```
 
-### Option 2: Local Development
+### Option 2: Manual Local Setup
 
-1. **Database**:
-   ```bash
-   psql "$DATABASE_URL" -f database/schema.sql
-   ```
-2. **Backend**:
-   ```bash
-   cd backend
-   cp .env.example .env
-   npm install
-   npm run seed   # optional demo dataset
-   npm run dev
-   ```
-3. **Frontend**:
-   ```bash
-   cd frontend
-   cp .env.example .env
-   npm install
-   npm start
-   ```
+```bash
+# 1. Database schema
+psql "$DATABASE_URL" -f database/schema.sql
+
+# 2. Backend
+cd backend && cp .env.example .env && npm install && npm run dev
+
+# 3. AI Service
+cd ai-service && cp .env.example .env && pip install -r requirements.txt && uvicorn app.main:app --port 8000
+
+# 4. Frontend
+cd frontend && cp .env.example .env && npm install && npm start
+```
 
 ---
 
-## Running QA Tests & Build
+## Verification & Quality Assurance (`89 / 89` Checks)
 
 ```bash
-# Backend Jest + Supertest suite
+# 1. Backend Jest + Supertest (4 suites, 31/31 tests)
 cd backend && npm test
 
-# Frontend Jest tests & production build
+# 2. Frontend Jest & Production Build (4 suites, 11/11 tests)
 cd frontend && CI=true npm test -- --watchAll=false && npm run build
 
-# Validate Docker Compose definition
+# 3. Python AI Service Pytest (23/23 tests)
+pytest ai-service/tests -v
+
+# 4. Agent Evaluation Harness (24/24 golden cases with real ONNX runtime)
+python evals/run_evals.py --mode mock --real-onnx
+
+# 5. Docker Compose Validation
 docker compose config -q
 ```
+
+All 5 automated CI checks (`hygiene`, `backend-qa`, `frontend-qa`, `ai-service-qa`, `docker-compose-validate`) are enforced on every push to `main` via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
