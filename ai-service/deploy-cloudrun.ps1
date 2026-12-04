@@ -41,12 +41,14 @@ if ($LlmProvider -eq "gemini" -and -not $env:GEMINI_API_KEY) {
 
 $DbSsl = if ($env:DB_SSL) { $env:DB_SSL } else { "true" }
 $GeminiModel = if ($env:GEMINI_MODEL) { $env:GEMINI_MODEL } else { "gemini-4-hydrogen" }
+$GeminiFallbackModels = if ($env:GEMINI_FALLBACK_MODELS) { $env:GEMINI_FALLBACK_MODELS } else { "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.5-flash" }
 
 $EnvList = @(
     "APP_ENV=production",
     "DB_SSL=$DbSsl",
     "LLM_PROVIDER=$LlmProvider",
     "GEMINI_MODEL=$GeminiModel",
+    "GEMINI_FALLBACK_MODELS=$GeminiFallbackModels",
     "EMBEDDING_PROVIDER=onnx",
     "GUARD_MODE=shared_head",
     "GUARD_THRESHOLD=0.75",

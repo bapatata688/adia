@@ -70,6 +70,9 @@ def create_app(
     )
     toolbox = BusinessToolbox(repo=repo, embedding_provider=embedding_provider)
     indexer = KnowledgeIndexer(repo=repo, embedding_provider=embedding_provider)
+    fallback_models = [
+        m.strip() for m in settings.gemini_fallback_models.split(",") if m.strip()
+    ]
     llm_provider = llm_override or build_llm_provider(
         provider_name=settings.llm_provider,
         api_key=settings.gemini_api_key,
@@ -78,6 +81,7 @@ def create_app(
         timeout_seconds=settings.gemini_timeout_seconds,
         max_hops=settings.gemini_max_hops,
         max_tool_calls_per_request=settings.gemini_max_tool_calls_per_request,
+        fallback_models=fallback_models,
     )
     orchestrator = CopilotOrchestrator(
         repo=repo,

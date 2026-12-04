@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     )
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     gemini_model: str = Field(default="gemini-4-hydrogen", alias="GEMINI_MODEL")
+    gemini_fallback_models: str = Field(
+        default="gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.5-flash",
+        alias="GEMINI_FALLBACK_MODELS",
+    )
 
     embedding_provider: Literal["onnx", "gemini", "mock"] = Field(
         default="onnx", alias="EMBEDDING_PROVIDER"

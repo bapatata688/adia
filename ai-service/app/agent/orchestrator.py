@@ -495,6 +495,7 @@ class GeminiLLMProvider:
         timeout_seconds: float = 15.0,
         max_hops: int = 3,
         max_tool_calls_per_request: int = 5,
+        fallback_models: list[str] | None = None,
     ):
         self.api_key = api_key
         self.model = model
@@ -502,6 +503,9 @@ class GeminiLLMProvider:
         self.timeout_seconds = timeout_seconds
         self.max_hops = max_hops
         self.max_tool_calls_per_request = max_tool_calls_per_request
+        defaults = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash"]
+        raw_fallbacks = defaults if fallback_models is None else fallback_models
+        self.fallback_models = [m for m in raw_fallbacks if m and m != model]
         self._client = None
 
     def _get_client(self):
@@ -533,9 +537,10 @@ class GeminiLLMProvider:
         return max(0, in_tok), max(0, out_tok)
 
     def _call_interactions_create(self, client: Any, **kwargs: Any) -> Any:
+        call_model = kwargs.get("model", self.model)
         t_call = time.perf_counter()
         print(
-            f"[gemini] create model={self.model} timeout={kwargs.get('timeout')}s "
+            f"[gemini] create model={call_model} timeout={kwargs.get('timeout')}s "
             f"has_prev={bool(kwargs.get('previous_interaction_id'))}",
             flush=True,
         )
@@ -544,7 +549,7 @@ class GeminiLLMProvider:
             elapsed_ms = int((time.perf_counter() - t_call) * 1000)
             steps_count = len(getattr(res, "steps", None) or [])
             print(
-                f"[gemini] ok model={self.model} ms={elapsed_ms} steps={steps_count}",
+                f"[gemini] ok model={call_model} ms={elapsed_ms} steps={steps_count}",
                 flush=True,
             )
             return res
@@ -559,13 +564,13 @@ class GeminiLLMProvider:
                 safe_text = safe_text.replace(self.api_key, "[REDACTED]")
             safe_text = re.sub(r"AIza[0-9A-Za-z_-]{10,}", "[REDACTED_KEY]", safe_text)
             print(
-                f"[gemini] error model={self.model} type={type(exc).__name__} "
+                f"[gemini] error model={call_model} type={type(exc).__name__} "
                 f"status={status_code} detail={safe_text[:260]}",
                 flush=True,
             )
             logger.warning(
                 "Gemini upstream call failed model=%s type=%s status=%s detail=%s",
-                self.model,
+                call_model,
                 type(exc).__name__,
                 status_code,
                 safe_text[:240],
@@ -652,16 +657,38 @@ class GeminiLLMProvider:
         total_input_tokens = 0
         total_output_tokens = 0
 
-        interaction = self._call_interactions_create(
-            client,
-            model=self.model,
-            input=_build_interaction_input(request),
-            system_instruction=system_instruction,
-            tools=_tool_definitions(),
-            response_format=response_format,
-            generation_config=generation_config,
-            timeout=self.timeout_seconds,
-        )
+        candidate_models = [self.model] + [
+            m for m in self.fallback_models if m and m != self.model
+        ]
+        active_model = self.model
+        interaction = None
+        last_err: LLMUpstreamError | None = None
+        init_input = _build_interaction_input(request)
+        init_tools = _tool_definitions()
+
+        for idx, cand_model in enumerate(candidate_models):
+            try:
+                interaction = self._call_interactions_create(
+                    client,
+                    model=cand_model,
+                    input=init_input,
+                    system_instruction=system_instruction,
+                    tools=init_tools,
+                    response_format=response_format,
+                    generation_config=generation_config,
+                    timeout=self.timeout_seconds,
+                )
+                active_model = cand_model
+                break
+            except LLMUpstreamError as exc:
+                last_err = exc
+                if exc.status_code in (429, 503) and idx < len(candidate_models) - 1:
+                    continue
+                raise
+
+        if interaction is None:
+            raise last_err or LLMUpstreamError(503, "AI provider temporarily unavailable.")
+
         hop_in, hop_out = self._extract_usage(interaction)
         total_input_tokens += hop_in
         total_output_tokens += hop_out
@@ -707,11 +734,11 @@ class GeminiLLMProvider:
 
             interaction = self._call_interactions_create(
                 client,
-                model=self.model,
+                model=active_model,
                 previous_interaction_id=interaction.id,
                 input=result_steps,
                 system_instruction=system_instruction,
-                tools=_tool_definitions(),
+                tools=init_tools,
                 response_format=response_format,
                 generation_config=generation_config,
                 timeout=self.timeout_seconds,
@@ -739,7 +766,7 @@ class GeminiLLMProvider:
             "recommended_actions": [
                 str(a) for a in parsed.get("recommended_actions", [])[:4]
             ],
-            "model_used": self.model,
+            "model_used": active_model,
             "usage": {
                 "input_tokens": total_input_tokens,
                 "output_tokens": total_output_tokens,
@@ -755,6 +782,7 @@ def build_llm_provider(
     timeout_seconds: float = 15.0,
     max_hops: int = 3,
     max_tool_calls_per_request: int = 5,
+    fallback_models: list[str] | None = None,
 ) -> LLMProvider:
     if provider_name == "gemini":
         return GeminiLLMProvider(
@@ -764,6 +792,7 @@ def build_llm_provider(
             timeout_seconds=timeout_seconds,
             max_hops=max_hops,
             max_tool_calls_per_request=max_tool_calls_per_request,
+            fallback_models=fallback_models,
         )
     return MockLLMProvider()
 

@@ -558,6 +558,38 @@ def test_gemini_provider_caps_usage_accumulation_and_error_translation():
     assert loop_out["usage"] == {"input_tokens": 30, "output_tokens": 15}
 
 
+def test_gemini_provider_falls_back_on_429_rate_limit():
+    seen_models = []
+
+    class FallbackInteractions:
+        def create(self, **kwargs):
+            seen_models.append(kwargs["model"])
+            if kwargs["model"] == "gemini-4-hydrogen":
+                raise RuntimeError("429 Rate limit exceeded (20 requests per day on Free Tier)")
+            return SimpleNamespace(
+                id="fb-1",
+                steps=[],
+                output_text='{"answer": "Fallback worked cleanly.", "cited_metrics": [], "recommended_actions": []}',
+                usage=SimpleNamespace(total_input_tokens=40, total_output_tokens=15, total_thought_tokens=0),
+            )
+
+    repo = _seed_fake_repo()
+    toolbox = BusinessToolbox(repo=repo, embedding_provider=DeterministicMockEmbeddingProvider())
+    provider = GeminiLLMProvider(
+        api_key="dummy-key",
+        model="gemini-4-hydrogen",
+        fallback_models=["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+    )
+    provider._client = SimpleNamespace(interactions=FallbackInteractions())
+
+    req = ChatRequest(user_id=1, business_name="Test", message="Hola", language="en")
+    out = provider.run(req, toolbox, None, "America/El_Salvador")
+
+    assert seen_models == ["gemini-4-hydrogen", "gemini-3.8-flash"]
+    assert out["model_used"] == "gemini-3.8-flash"
+    assert out["answer"] == "Fallback worked cleanly."
+
+
 def test_mcp_server_hardening_helpers():
     # Stub mcp.server.fastmcp if mcp package is not installed in CI
     injected = {}
