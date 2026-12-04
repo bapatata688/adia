@@ -490,7 +490,13 @@ def test_gemini_provider_caps_usage_accumulation_and_error_translation():
 
     assert len(calls) == 2
     for call_kwargs in calls:
-        assert call_kwargs["generation_config"] == {"max_output_tokens": 512, "temperature": 0.2}
+        assert call_kwargs["generation_config"] == {
+            "max_output_tokens": 512,
+            "temperature": 0.2,
+            "thinking_level": "low",
+        }
+        assert call_kwargs["response_format"]["type"] == "text"
+        assert call_kwargs["response_format"]["mime_type"] == "application/json"
         assert call_kwargs["timeout"] == 15.0
 
     # Only 2 tool calls executed due to max_tool_calls_per_request=2

@@ -83,10 +83,10 @@ class Settings(BaseSettings):
 
     # Gemini generation, timeout & agentic loop bounds
     gemini_max_output_tokens: int = Field(
-        default=512, ge=64, le=8192, alias="GEMINI_MAX_OUTPUT_TOKENS"
+        default=1024, ge=64, le=8192, alias="GEMINI_MAX_OUTPUT_TOKENS"
     )
     gemini_timeout_seconds: float = Field(
-        default=15.0, ge=1.0, le=60.0, alias="GEMINI_TIMEOUT_SECONDS"
+        default=25.0, ge=1.0, le=60.0, alias="GEMINI_TIMEOUT_SECONDS"
     )
     gemini_max_hops: int = Field(default=3, ge=1, le=10, alias="GEMINI_MAX_HOPS")
     gemini_max_tool_calls_per_request: int = Field(

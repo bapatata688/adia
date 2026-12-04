@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
+
+logger = logging.getLogger("adia.ai")
 
 from app.db import TenantRepositoryProtocol
 from app.guard.harness import PromptGuardHarness
@@ -534,6 +537,18 @@ class GeminiLLMProvider:
             exc_upper = exc_text.upper()
             status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
 
+            safe_text = exc_text
+            if self.api_key:
+                safe_text = safe_text.replace(self.api_key, "[REDACTED]")
+            safe_text = re.sub(r"AIza[0-9A-Za-z_-]{10,}", "[REDACTED_KEY]", safe_text)
+            logger.warning(
+                "Gemini upstream call failed model=%s type=%s status=%s detail=%s",
+                self.model,
+                type(exc).__name__,
+                status_code,
+                safe_text[:240],
+            )
+
             if isinstance(exc, TimeoutError) or "timeout" in exc_name or "timed out" in exc_text.lower():
                 raise LLMUpstreamError(
                     status_code=504,
@@ -600,9 +615,16 @@ class GeminiLLMProvider:
             "required": ["answer", "cited_metrics", "recommended_actions"],
         }
 
+        response_format = {
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": response_schema,
+        }
+
         generation_config = {
             "max_output_tokens": self.max_output_tokens,
             "temperature": 0.2,
+            "thinking_level": "low",
         }
 
         total_input_tokens = 0
@@ -614,7 +636,7 @@ class GeminiLLMProvider:
             input=_build_interaction_input(request),
             system_instruction=system_instruction,
             tools=_tool_definitions(),
-            response_format=response_schema,
+            response_format=response_format,
             generation_config=generation_config,
             timeout=self.timeout_seconds,
         )
@@ -668,7 +690,7 @@ class GeminiLLMProvider:
                 input=result_steps,
                 system_instruction=system_instruction,
                 tools=_tool_definitions(),
-                response_format=response_schema,
+                response_format=response_format,
                 generation_config=generation_config,
                 timeout=self.timeout_seconds,
             )

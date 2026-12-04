@@ -109,6 +109,9 @@ CREATE TABLE IF NOT EXISTS order_items (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Ensure legacy 2025 schemas permit nullable item variants (general non-pupuseria items)
+ALTER TABLE order_items ALTER COLUMN masa DROP NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id
   ON order_items (order_id);
 
