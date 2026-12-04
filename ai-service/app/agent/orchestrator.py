@@ -509,6 +509,10 @@ class GeminiLLMProvider:
             from google import genai
 
             self._client = genai.Client(api_key=self.api_key)
+            interactions_client = getattr(self._client, "interactions", None)
+            sdk_cfg = getattr(interactions_client, "sdk_configuration", None)
+            if sdk_cfg is not None:
+                sdk_cfg.retry_config = None
         return self._client
 
     @staticmethod
@@ -529,8 +533,21 @@ class GeminiLLMProvider:
         return max(0, in_tok), max(0, out_tok)
 
     def _call_interactions_create(self, client: Any, **kwargs: Any) -> Any:
+        t_call = time.perf_counter()
+        print(
+            f"[gemini] create model={self.model} timeout={kwargs.get('timeout')}s "
+            f"has_prev={bool(kwargs.get('previous_interaction_id'))}",
+            flush=True,
+        )
         try:
-            return client.interactions.create(**kwargs)
+            res = client.interactions.create(**kwargs)
+            elapsed_ms = int((time.perf_counter() - t_call) * 1000)
+            steps_count = len(getattr(res, "steps", None) or [])
+            print(
+                f"[gemini] ok model={self.model} ms={elapsed_ms} steps={steps_count}",
+                flush=True,
+            )
+            return res
         except Exception as exc:
             exc_name = type(exc).__name__.lower()
             exc_text = str(exc)
@@ -541,6 +558,11 @@ class GeminiLLMProvider:
             if self.api_key:
                 safe_text = safe_text.replace(self.api_key, "[REDACTED]")
             safe_text = re.sub(r"AIza[0-9A-Za-z_-]{10,}", "[REDACTED_KEY]", safe_text)
+            print(
+                f"[gemini] error model={self.model} type={type(exc).__name__} "
+                f"status={status_code} detail={safe_text[:260]}",
+                flush=True,
+            )
             logger.warning(
                 "Gemini upstream call failed model=%s type=%s status=%s detail=%s",
                 self.model,

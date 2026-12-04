@@ -255,6 +255,11 @@ def create_app(
 
         t0 = time.perf_counter()
         verdict, cached_embedding = orchestrator.evaluate_guard(payload)
+        print(
+            f"[chat] guard label={verdict.label} layer={verdict.layer} "
+            f"ms={int((time.perf_counter() - t0) * 1000)}",
+            flush=True,
+        )
         if verdict.label == "INJECTION":
             ms = int((time.perf_counter() - t0) * 1000)
             return orchestrator.build_guard_blocked_response(payload, verdict, ms)
