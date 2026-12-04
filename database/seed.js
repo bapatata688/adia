@@ -77,22 +77,18 @@ function calculateCrossItemSmallPromo(itemsWithProducts) {
 }
 
 const DEMO_PRODUCTS = [
-  // Pupusas pequeñas (3x$1.00 promo eligible)
-  { name: 'Pupusa Revuelta', masa: 'maíz', price: 0.40, is_small: true },
-  { name: 'Pupusa Revuelta', masa: 'arroz', price: 0.40, is_small: true },
-  { name: 'Pupusa de Queso', masa: 'maíz', price: 0.40, is_small: true },
-  { name: 'Pupusa de Queso', masa: 'arroz', price: 0.40, is_small: true },
-  { name: 'Pupusa Frijol con Queso', masa: 'maíz', price: 0.40, is_small: true },
-  { name: 'Pupusa Frijol con Queso', masa: 'arroz', price: 0.40, is_small: true },
-  { name: 'Pupusa de Chicharrón', masa: 'maíz', price: 0.45, is_small: true },
-  { name: 'Pupusa de Chicharrón', masa: 'arroz', price: 0.45, is_small: true },
-  // Pupusas grandes / especiales
-  { name: 'Pupusa Loca', masa: 'maíz', price: 1.50, is_small: false },
-  { name: 'Pupusa de Loroco con Queso', masa: 'arroz', price: 0.85, is_small: false },
-  // Bebidas (masa: null)
-  { name: 'Horchata', masa: null, price: 1.00, is_small: false },
-  { name: 'Café de Olla', masa: null, price: 0.75, is_small: false },
-  { name: 'Soda Lata', masa: null, price: 1.25, is_small: false }
+  // Productos pequeños (elegibles para promo 3x$1.00)
+  { name: 'Snack Clásico', price: 0.40, is_small: true },
+  { name: 'Bocado de Queso', price: 0.40, is_small: true },
+  { name: 'Empanada Pequeña', price: 0.40, is_small: true },
+  { name: 'Mini Taco Especial', price: 0.45, is_small: true },
+  // Productos regulares / especiales
+  { name: 'Combo Especial', price: 1.50, is_small: false },
+  { name: 'Plato del Día', price: 2.50, is_small: false },
+  // Bebidas
+  { name: 'Refresco Natural', price: 1.00, is_small: false },
+  { name: 'Café Americano', price: 0.75, is_small: false },
+  { name: 'Bebida Lata', price: 1.25, is_small: false }
 ];
 
 async function seed() {
@@ -144,18 +140,18 @@ async function seed() {
     const productMap = [];
     for (const prod of DEMO_PRODUCTS) {
       const existing = await client.query(
-        `SELECT id, name, masa, price, is_small
+        `SELECT id, name, price, is_small
          FROM products
-         WHERE user_id = $1 AND LOWER(name) = LOWER($2) AND COALESCE(masa, '') = COALESCE($3, '')`,
-        [userId, prod.name, prod.masa]
+         WHERE user_id = $1 AND LOWER(name) = LOWER($2)`,
+        [userId, prod.name]
       );
 
       if (existing.rows.length === 0) {
         const inserted = await client.query(
-          `INSERT INTO products (user_id, name, masa, price, is_small)
-           VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, name, masa, price, is_small`,
-          [userId, prod.name, prod.masa, prod.price, prod.is_small]
+          `INSERT INTO products (user_id, name, price, is_small)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id, name, price, is_small`,
+          [userId, prod.name, prod.price, prod.is_small]
         );
         productMap.push(inserted.rows[0]);
       } else {
@@ -171,13 +167,13 @@ async function seed() {
     );
 
     if (existingOrders.rows[0].cnt === 0) {
-      const revueltaMaiz = productMap.find((p) => p.name === 'Pupusa Revuelta' && p.masa === 'maíz');
-      const quesoArroz = productMap.find((p) => p.name === 'Pupusa de Queso' && p.masa === 'arroz');
-      const frijolMaiz = productMap.find((p) => p.name === 'Pupusa Frijol con Queso' && p.masa === 'maíz');
-      const chicharronMaiz = productMap.find((p) => p.name === 'Pupusa de Chicharrón' && p.masa === 'maíz');
-      const locaMaiz = productMap.find((p) => p.name === 'Pupusa Loca');
-      const horchata = productMap.find((p) => p.name === 'Horchata');
-      const cafe = productMap.find((p) => p.name === 'Café de Olla');
+      const snackClasico = productMap.find((p) => p.name === 'Snack Clásico');
+      const bocadoQueso = productMap.find((p) => p.name === 'Bocado de Queso');
+      const empanadaPequena = productMap.find((p) => p.name === 'Empanada Pequeña');
+      const miniTaco = productMap.find((p) => p.name === 'Mini Taco Especial');
+      const comboEspecial = productMap.find((p) => p.name === 'Combo Especial');
+      const refrescoNatural = productMap.find((p) => p.name === 'Refresco Natural');
+      const cafeAmericano = productMap.find((p) => p.name === 'Café Americano');
 
       let createdOrders = 0;
 
@@ -204,27 +200,27 @@ async function seed() {
             is_delivery: false,
             delivery_cost: 0,
             items: [
-              { product: revueltaMaiz, quantity: 2 },
-              { product: quesoArroz, quantity: 1 }, // 2 + 1 = 3 small -> $1.00 combo!
-              { product: horchata, quantity: 1 }
+              { product: snackClasico, quantity: 2 },
+              { product: bocadoQueso, quantity: 1 }, // 2 + 1 = 3 small -> $1.00 combo!
+              { product: refrescoNatural, quantity: 1 }
             ]
           },
           {
             is_delivery: true,
             delivery_cost: 1.50,
             items: [
-              { product: frijolMaiz, quantity: 3 },
-              { product: chicharronMaiz, quantity: 3 },
-              { product: cafe, quantity: 2 }
+              { product: empanadaPequena, quantity: 3 },
+              { product: miniTaco, quantity: 3 },
+              { product: cafeAmericano, quantity: 2 }
             ]
           },
           {
             is_delivery: offset % 2 === 0,
             delivery_cost: offset % 2 === 0 ? 2.00 : 0,
             items: [
-              { product: locaMaiz, quantity: 2 },
-              { product: revueltaMaiz, quantity: 3 },
-              { product: horchata, quantity: 2 }
+              { product: comboEspecial, quantity: 2 },
+              { product: snackClasico, quantity: 3 },
+              { product: refrescoNatural, quantity: 2 }
             ]
           }
         ];
@@ -233,7 +229,6 @@ async function seed() {
           const pricedItems = calculateCrossItemSmallPromo(
             tpl.items.map((it) => ({
               product_id: it.product.id,
-              masa: it.product.masa,
               quantity: it.quantity,
               price: it.product.price,
               is_small: it.product.is_small
@@ -253,9 +248,9 @@ async function seed() {
 
           for (const item of pricedItems) {
             await client.query(
-              `INSERT INTO order_items (order_id, product_id, masa, quantity, unit_price, line_total)
-               VALUES ($1, $2, $3, $4, $5, $6)`,
-              [orderId, item.product_id, item.masa, item.quantity, item.unit_price, item.line_total]
+              `INSERT INTO order_items (order_id, product_id, quantity, unit_price, line_total)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [orderId, item.product_id, item.quantity, item.unit_price, item.line_total]
             );
           }
           createdOrders++;

@@ -47,7 +47,6 @@ CREATE TABLE IF NOT EXISTS products (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name VARCHAR(150) NOT NULL,
-  masa VARCHAR(20) CHECK (masa IS NULL OR masa IN ('maíz', 'arroz')),
   price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
   is_small BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -55,9 +54,11 @@ CREATE TABLE IF NOT EXISTS products (
 );
 
 ALTER TABLE products ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+DROP INDEX IF EXISTS idx_products_user_name_masa;
+ALTER TABLE products DROP COLUMN IF EXISTS masa;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_products_user_name_masa
-  ON products (user_id, LOWER(name), COALESCE(masa, ''));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_user_name
+  ON products (user_id, LOWER(name));
 
 CREATE INDEX IF NOT EXISTS idx_products_user_id ON products (user_id);
 
@@ -102,15 +103,13 @@ CREATE TABLE IF NOT EXISTS order_items (
   id SERIAL PRIMARY KEY,
   order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
-  masa VARCHAR(20),
   quantity INTEGER NOT NULL CHECK (quantity > 0),
   unit_price NUMERIC(10, 2) NOT NULL CHECK (unit_price >= 0),
   line_total NUMERIC(10, 2) NOT NULL CHECK (line_total >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Ensure legacy 2025 schemas permit nullable item variants (general non-pupuseria items)
-ALTER TABLE order_items ALTER COLUMN masa DROP NOT NULL;
+ALTER TABLE order_items DROP COLUMN IF EXISTS masa;
 
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id
   ON order_items (order_id);

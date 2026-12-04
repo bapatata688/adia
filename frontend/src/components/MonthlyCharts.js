@@ -90,7 +90,7 @@ function MonthlyCharts({ onNavigate }) {
 
     if (chartType === 'productos') {
       return (data.products_breakdown || []).map((item) => ({
-        label: item.masa ? `${item.name} (${item.masa})` : item.name,
+        label: item.name,
         ventas: Number.parseFloat(item.total ?? 0),
         secondary: Number.parseInt(item.quantity ?? 0, 10)
       }));

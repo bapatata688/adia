@@ -238,8 +238,7 @@ function OrdersList({ onNavigate, selectedDate }) {
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-gray-600 capitalize">
-                            {item.masa ? `${item.masa} • ` : ''}
+                          <p className="text-xs text-gray-600">
                             {item.quantity} {t('common.unitsFull')}
                           </p>
                         </div>
@@ -288,7 +287,6 @@ function OrdersList({ onNavigate, selectedDate }) {
                     <thead className="text-xs text-gray-500 uppercase border-b">
                       <tr>
                         <th className="text-left pb-3">{t('dashboard.product')}</th>
-                        <th className="text-left pb-3">{t('dashboard.masa')}</th>
                         <th className="text-center pb-3">{t('dashboard.quantity')}</th>
                         <th className="text-right pb-3">{t('common.subtotal')}</th>
                       </tr>
@@ -306,7 +304,6 @@ function OrdersList({ onNavigate, selectedDate }) {
                               )}
                             </div>
                           </td>
-                          <td className="py-3 capitalize">{item.masa || '-'}</td>
                           <td className="py-3 text-center font-medium">{item.quantity}</td>
                           <td className="py-3 text-right font-semibold text-blue-600">
                             ${Number.parseFloat(item.line_total || 0).toFixed(2)}
@@ -315,7 +312,7 @@ function OrdersList({ onNavigate, selectedDate }) {
                       ))}
                       {order.is_delivery && Number.parseFloat(order.delivery_cost) > 0 && (
                         <tr className="bg-indigo-50">
-                          <td className="py-3" colSpan="3">
+                          <td className="py-3" colSpan="2">
                             <div className="flex items-center space-x-2">
                               <Truck className="w-4 h-4 text-indigo-600" />
                               <span>{t('ordersList.deliveryCost')}</span>

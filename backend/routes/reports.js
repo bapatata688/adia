@@ -73,7 +73,6 @@ router.get('/daily/:date', async (req, res, next) => {
     const productSummary = await db.query(
       `SELECT
         p.name AS product_name,
-        oi.masa,
         p.is_small,
         SUM(oi.quantity) AS total_quantity,
         AVG(oi.unit_price) AS avg_price,
@@ -82,7 +81,7 @@ router.get('/daily/:date', async (req, res, next) => {
       JOIN products p ON p.id = oi.product_id
       JOIN orders o ON o.id = oi.order_id
       WHERE o.business_day = $1 AND o.user_id = $2 AND p.user_id = $2
-      GROUP BY p.name, oi.masa, p.is_small
+      GROUP BY p.name, p.is_small
       ORDER BY total_sales DESC`,
       [date, userId]
     );
@@ -114,7 +113,6 @@ router.get('/daily/:date', async (req, res, next) => {
         },
         products: productSummary.rows.map((row) => ({
           name: row.product_name,
-          masa: row.masa,
           is_small: row.is_small,
           quantity: Number.parseInt(row.total_quantity, 10) || 0,
           avg_price: Number.parseFloat(row.avg_price ?? 0) || 0,
@@ -152,7 +150,6 @@ router.get('/daily/:date/export', async (req, res, next) => {
         o.id AS order_id,
         o.business_day,
         p.name AS product_name,
-        oi.masa,
         oi.quantity,
         oi.unit_price,
         oi.line_total,
@@ -179,7 +176,6 @@ router.get('/daily/:date/export', async (req, res, next) => {
       'Fecha',
       'Pedido',
       'Producto',
-      'Masa',
       'Cantidad',
       'Precio Unit.',
       'Subtotal',
@@ -196,7 +192,6 @@ router.get('/daily/:date/export', async (req, res, next) => {
           escapeCsvCell(row.business_day),
           escapeCsvCell(row.order_id),
           escapeCsvCell(row.product_name),
-          escapeCsvCell(row.masa ?? ''),
           escapeCsvCell(row.quantity),
           Number.parseFloat(row.unit_price ?? 0).toFixed(2),
           Number.parseFloat(row.line_total ?? 0).toFixed(2),
@@ -279,7 +274,6 @@ router.get('/summary', async (req, res, next) => {
     const productsBreakdown = await db.query(
       `SELECT
         p.name AS product_name,
-        oi.masa,
         p.is_small,
         SUM(oi.quantity) AS total_quantity,
         SUM(oi.line_total) AS total_sales
@@ -287,7 +281,7 @@ router.get('/summary', async (req, res, next) => {
       JOIN products p ON p.id = oi.product_id
       JOIN orders o ON o.id = oi.order_id
       WHERE o.business_day BETWEEN $1 AND $2 AND o.user_id = $3 AND p.user_id = $3
-      GROUP BY p.name, oi.masa, p.is_small
+      GROUP BY p.name, p.is_small
       ORDER BY total_sales DESC`,
       [startDate, endDate, userId]
     );
@@ -328,7 +322,6 @@ router.get('/summary', async (req, res, next) => {
         })),
         products_breakdown: productsBreakdown.rows.map((row) => ({
           name: row.product_name,
-          masa: row.masa,
           is_small: row.is_small,
           quantity: Number.parseInt(row.total_quantity ?? 0, 10) || 0,
           total: Number.parseFloat(row.total_sales ?? 0) || 0

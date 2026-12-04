@@ -79,7 +79,6 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
 
   const [newItem, setNewItem] = useState({
     product_id: '',
-    masa: 'maíz',
     quantity: 1
   });
 
@@ -109,7 +108,6 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
       setItems(
         (order.items || []).map((item) => ({
           product_id: item.product_id,
-          masa: item.masa || '',
           quantity: Number.parseInt(item.quantity, 10) || 1
         }))
       );
@@ -133,27 +131,11 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
       setIsDelivery(false);
       setDeliveryCost('');
       setOrderBusinessDay(selectedDate);
-      setNewItem({ product_id: '', masa: 'maíz', quantity: 1 });
+      setNewItem({ product_id: '', quantity: 1 });
       setError(null);
       setSuccess(null);
     }
   }, [editingOrder, selectedDate, loadOrderForEdit]);
-
-  const selectedProduct = useMemo(
-    () => products.find((p) => String(p.id) === String(newItem.product_id)),
-    [products, newItem.product_id]
-  );
-
-  const productHasNoMasa = Boolean(selectedProduct && !selectedProduct.masa);
-
-  const handleProductSelect = (productId) => {
-    const prod = products.find((p) => String(p.id) === String(productId));
-    setNewItem((prev) => ({
-      ...prev,
-      product_id: productId,
-      masa: prod ? prod.masa || '' : 'maíz'
-    }));
-  };
 
   const { priced: pricedItems, itemsTotal } = useMemo(
     () => computeOrderPreview(items, products),
@@ -183,11 +165,10 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
       ...items,
       {
         product_id: Number(newItem.product_id),
-        masa: productHasNoMasa ? null : newItem.masa || null,
         quantity: parsedQty
       }
     ]);
-    setNewItem({ product_id: '', masa: 'maíz', quantity: 1 });
+    setNewItem({ product_id: '', quantity: 1 });
     setError(null);
   };
 
@@ -216,7 +197,6 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
       const orderData = {
         items: items.map((it) => ({
           product_id: Number(it.product_id),
-          masa: it.masa || null,
           quantity: Number.parseInt(it.quantity, 10)
         })),
         is_delivery: isDelivery,
@@ -293,46 +273,23 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
           {t('newOrder.addProductTitle')}
         </h3>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 md:gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
           <div className="md:col-span-2">
             <label className="block text-xs md:text-sm font-medium text-gray-700 mb-2">
               {t('newOrder.product')}
             </label>
             <select
               value={newItem.product_id}
-              onChange={(e) => handleProductSelect(e.target.value)}
+              onChange={(e) => setNewItem({ ...newItem, product_id: e.target.value })}
               className="w-full px-3 md:px-4 py-2 md:py-2.5 text-sm md:text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
             >
               <option value="">{t('newOrder.selectOption')}</option>
               {products.map((product) => (
                 <option key={product.id} value={product.id}>
-                  {product.name}
-                  {product.masa ? ` (${product.masa})` : ''} - $
-                  {Number.parseFloat(product.price).toFixed(2)}
+                  {product.name} - ${Number.parseFloat(product.price).toFixed(2)}
                   {product.is_small ? ` (${t('common.promoBadge')})` : ''}
                 </option>
               ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs md:text-sm font-medium text-gray-700 mb-2">
-              {t('newOrder.masa')}
-            </label>
-            <select
-              value={productHasNoMasa ? '' : newItem.masa}
-              disabled={productHasNoMasa}
-              onChange={(e) => setNewItem({ ...newItem, masa: e.target.value })}
-              className="w-full px-3 md:px-4 py-2 md:py-2.5 text-sm md:text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all disabled:bg-gray-100 disabled:text-gray-500"
-            >
-              {productHasNoMasa ? (
-                <option value="">{t('newOrder.notApplicable')}</option>
-              ) : (
-                <>
-                  <option value="maíz">{t('products.maiz')}</option>
-                  <option value="arroz">{t('products.arroz')}</option>
-                </>
-              )}
             </select>
           </div>
 
@@ -390,8 +347,7 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-600 capitalize">
-                      {item.masa ? `${item.masa} • ` : ''}
+                    <p className="text-xs text-gray-600">
                       {item.qty} {t('common.unitsFull')}
                     </p>
                   </div>
@@ -420,9 +376,6 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
                   <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                     {t('dashboard.product')}
                   </th>
-                  <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                    {t('dashboard.masa')}
-                  </th>
                   <th className="px-4 lg:px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase">
                     {t('dashboard.quantity')}
                   </th>
@@ -446,9 +399,6 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
                           </span>
                         )}
                       </div>
-                    </td>
-                    <td className="px-4 lg:px-6 py-3 lg:py-4 text-sm text-gray-600 capitalize">
-                      {item.masa || '-'}
                     </td>
                     <td className="px-4 lg:px-6 py-3 lg:py-4 text-sm text-gray-900 text-center font-medium">
                       {item.qty}

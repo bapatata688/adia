@@ -24,7 +24,6 @@ function Products({ onNavigate }) {
   const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
-    masa: 'maíz',
     price: '',
     is_small: false
   });
@@ -47,7 +46,7 @@ function Products({ onNavigate }) {
   }, [loadProducts]);
 
   const resetForm = () => {
-    setFormData({ name: '', masa: 'maíz', price: '', is_small: false });
+    setFormData({ name: '', price: '', is_small: false });
     setEditing(null);
     setShowForm(false);
     setError(null);
@@ -77,7 +76,6 @@ function Products({ onNavigate }) {
     setEditing(product);
     setFormData({
       name: product.name,
-      masa: product.masa || '',
       price: product.price,
       is_small: product.is_small
     });
@@ -186,22 +184,6 @@ function Products({ onNavigate }) {
           </div>
 
           <div>
-            <label className="block text-xs md:text-sm font-medium text-gray-700 mb-2">
-              {t('products.masaType')}
-            </label>
-            <select
-              value={formData.masa || ''}
-              onChange={(e) => setFormData({ ...formData, masa: e.target.value })}
-              className="w-full px-3 md:px-4 py-2 md:py-2.5 text-sm md:text-base border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
-              disabled={submitting}
-            >
-              <option value="">{t('products.noMasa')}</option>
-              <option value="maíz">{t('products.maiz')}</option>
-              <option value="arroz">{t('products.arroz')}</option>
-            </select>
-          </div>
-
-          <div>
             <label className="block text-xs md:text-sm font-medium text-gray-700 mb-2 flex items-center space-x-1">
               <DollarSign className="w-3 h-3 md:w-4 md:h-4" />
               <span>{t('products.price')}</span>
@@ -279,9 +261,6 @@ function Products({ onNavigate }) {
                       <Package className="w-4 h-4 text-gray-400 flex-shrink-0" />
                       <span className="font-semibold text-gray-900">{product.name}</span>
                     </div>
-                    {product.masa && (
-                      <p className="text-sm text-gray-600 ml-6 capitalize">{product.masa}</p>
-                    )}
                   </div>
                   <div className="flex items-center space-x-2">
                     <button
@@ -320,9 +299,6 @@ function Products({ onNavigate }) {
                   <th className="px-4 lg:px-6 py-3 lg:py-4 text-left text-xs font-bold text-blue-900 uppercase tracking-wider">
                     {t('dashboard.product')}
                   </th>
-                  <th className="px-4 lg:px-6 py-3 lg:py-4 text-left text-xs font-bold text-blue-900 uppercase tracking-wider">
-                    {t('dashboard.masa')}
-                  </th>
                   <th className="px-4 lg:px-6 py-3 lg:py-4 text-right text-xs font-bold text-blue-900 uppercase tracking-wider">
                     {t('products.price').replace(' *', '')}
                   </th>
@@ -350,11 +326,6 @@ function Products({ onNavigate }) {
                           </span>
                         )}
                       </div>
-                    </td>
-                    <td className="px-4 lg:px-6 py-3 lg:py-4 whitespace-nowrap">
-                      <span className="text-sm text-gray-700 capitalize font-medium">
-                        {product.masa || '-'}
-                      </span>
                     </td>
                     <td className="px-4 lg:px-6 py-3 lg:py-4 whitespace-nowrap text-right">
                       <span className="inline-flex items-center px-2 lg:px-3 py-1 rounded-lg text-sm font-bold text-blue-700 bg-blue-100">

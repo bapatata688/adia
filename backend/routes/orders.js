@@ -32,7 +32,7 @@ const normalizeDateValue = (val) => {
 
 /**
  * Calculates pricing for all items in an order, applying the 3x$1.00 promo
- * across ALL is_small items combined in the order (e.g. 2 revueltas + 1 queso = $1.00).
+ * across ALL is_small items combined in the order (e.g. 2 small items of type A + 1 of type B = $1.00).
  */
 const calculateOrderItemsPricing = (itemsWithProducts) => {
   const smallUnits = [];
@@ -159,7 +159,6 @@ router.get('/', async (req, res, next) => {
               'order_id', oi.order_id,
               'product_id', oi.product_id,
               'product_name', p.name,
-              'masa', oi.masa,
               'quantity', oi.quantity,
               'unit_price', oi.unit_price,
               'line_total', oi.line_total,
@@ -224,7 +223,6 @@ router.get('/:id', async (req, res, next) => {
         oi.order_id,
         oi.product_id,
         p.name AS product_name,
-        oi.masa,
         oi.quantity,
         oi.unit_price,
         oi.line_total,
@@ -324,7 +322,6 @@ router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
       itemsWithProducts.push({
         product_id: Number(item.product_id),
         product_name: product.name,
-        masa: item.masa || null,
         quantity: Number(item.quantity),
         price: product.price,
         is_small: Boolean(product.is_small)
@@ -347,10 +344,10 @@ router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
 
     for (const item of pricedItems) {
       const itemResult = await client.query(
-        `INSERT INTO order_items (order_id, product_id, masa, quantity, unit_price, line_total)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO order_items (order_id, product_id, quantity, unit_price, line_total)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING *`,
-        [order.id, item.product_id, item.masa, item.quantity, item.unit_price, item.line_total]
+        [order.id, item.product_id, item.quantity, item.unit_price, item.line_total]
       );
       insertedItems.push({
         ...itemResult.rows[0],
@@ -477,7 +474,6 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
       itemsWithProducts.push({
         product_id: Number(item.product_id),
         product_name: product.name,
-        masa: item.masa || null,
         quantity: Number(item.quantity),
         price: product.price,
         is_small: Boolean(product.is_small)
@@ -501,10 +497,10 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
     const insertedItems = [];
     for (const item of pricedItems) {
       const itemResult = await client.query(
-        `INSERT INTO order_items (order_id, product_id, masa, quantity, unit_price, line_total)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO order_items (order_id, product_id, quantity, unit_price, line_total)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING *`,
-        [orderId, item.product_id, item.masa, item.quantity, item.unit_price, item.line_total]
+        [orderId, item.product_id, item.quantity, item.unit_price, item.line_total]
       );
       insertedItems.push({
         ...itemResult.rows[0],

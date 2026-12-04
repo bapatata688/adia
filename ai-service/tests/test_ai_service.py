@@ -48,12 +48,12 @@ def _seed_fake_repo() -> FakeTenantRepository:
         "notes": "SECRET_NOTES_2",
     }
     repo.products[1] = [
-        {"id": 10, "name": "Producto Pequeño A", "masa": "maíz", "price": 0.40, "is_small": True},
-        {"id": 11, "name": "Producto Pequeño B", "masa": "arroz", "price": 0.45, "is_small": True},
-        {"id": 12, "name": "Bebida Natural", "masa": None, "price": 1.25, "is_small": False},
+        {"id": 10, "name": "Producto Pequeño A", "price": 0.40, "is_small": True},
+        {"id": 11, "name": "Producto Pequeño B", "price": 0.45, "is_small": True},
+        {"id": 12, "name": "Bebida Natural", "price": 1.25, "is_small": False},
     ]
     repo.products[2] = [
-        {"id": 99, "name": "SECRET_ITEM_TENANT_2", "masa": None, "price": 99.99, "is_small": False},
+        {"id": 99, "name": "SECRET_ITEM_TENANT_2", "price": 99.99, "is_small": False},
     ]
     from datetime import datetime
     from zoneinfo import ZoneInfo

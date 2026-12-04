@@ -41,10 +41,9 @@ def build_tenant_chunks(
     if products:
         catalog_lines = []
         for p in products:
-            masa_txt = f" ({p['masa']})" if p.get("masa") else ""
             promo_txt = " [eligible for 3x$1.00 promo]" if p.get("is_small") else ""
             catalog_lines.append(
-                f"#{p['id']} {p['name']}{masa_txt}: ${float(p['price']):.2f}{promo_txt}"
+                f"#{p['id']} {p['name']}: ${float(p['price']):.2f}{promo_txt}"
             )
         chunks.append(
             {
@@ -56,7 +55,6 @@ def build_tenant_chunks(
             }
         )
         for p in products:
-            masa_txt = f", variant/masa: {p['masa']}" if p.get("masa") else ""
             promo_txt = (
                 "Eligible for cross-item 3x$1.00 small-item bundle promo."
                 if p.get("is_small")
@@ -67,7 +65,7 @@ def build_tenant_chunks(
                     "source_type": "product",
                     "source_key": f"product_{p['id']}",
                     "content": (
-                        f"Product #{p['id']}: {p['name']}{masa_txt}. "
+                        f"Product #{p['id']}: {p['name']}. "
                         f"Unit price: ${float(p['price']):.2f}. {promo_txt}"
                     ),
                     "metadata": {"product_id": p["id"], "is_small": bool(p.get("is_small"))},

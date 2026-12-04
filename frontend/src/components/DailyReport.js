@@ -257,7 +257,6 @@ function DailyReport({ onNavigate, selectedDate, onDateChange }) {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-600 capitalize">{product.masa || '-'}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-bold text-blue-700">
@@ -278,9 +277,6 @@ function DailyReport({ onNavigate, selectedDate, onDateChange }) {
                 <tr>
                   <th className="px-4 lg:px-6 py-3 lg:py-4 text-left text-xs font-bold text-blue-900 uppercase tracking-wider">
                     {t('dashboard.product')}
-                  </th>
-                  <th className="px-4 lg:px-6 py-3 lg:py-4 text-left text-xs font-bold text-blue-900 uppercase tracking-wider">
-                    {t('dashboard.masa')}
                   </th>
                   <th className="px-4 lg:px-6 py-3 lg:py-4 text-right text-xs font-bold text-blue-900 uppercase tracking-wider">
                     {t('dashboard.quantity')}
@@ -303,11 +299,6 @@ function DailyReport({ onNavigate, selectedDate, onDateChange }) {
                         )}
                       </div>
                     </td>
-                    <td className="px-4 lg:px-6 py-3 lg:py-4 whitespace-nowrap">
-                      <span className="text-sm text-gray-700 capitalize font-medium">
-                        {product.masa || '-'}
-                      </span>
-                    </td>
                     <td className="px-4 lg:px-6 py-3 lg:py-4 whitespace-nowrap text-right">
                       <span className="inline-flex items-center px-3 py-1 rounded-lg text-sm font-bold text-blue-700 bg-blue-100">
                         {product.quantity}
@@ -326,7 +317,7 @@ function DailyReport({ onNavigate, selectedDate, onDateChange }) {
                   <>
                     <tr>
                       <td
-                        colSpan="3"
+                        colSpan="2"
                         className="px-4 lg:px-6 py-2 text-right text-xs font-semibold text-gray-600"
                       >
                         {t('dailyReport.itemsSubtotal')}
@@ -337,7 +328,7 @@ function DailyReport({ onNavigate, selectedDate, onDateChange }) {
                     </tr>
                     <tr>
                       <td
-                        colSpan="3"
+                        colSpan="2"
                         className="px-4 lg:px-6 py-2 text-right text-xs font-semibold text-gray-600"
                       >
                         {t('dailyReport.deliveryTotal')}
@@ -350,7 +341,7 @@ function DailyReport({ onNavigate, selectedDate, onDateChange }) {
                 )}
                 <tr>
                   <td
-                    colSpan="3"
+                    colSpan="2"
                     className="px-4 lg:px-6 py-3 lg:py-4 text-right text-sm font-bold text-blue-900"
                   >
                     {t('dailyReport.grandTotal')}

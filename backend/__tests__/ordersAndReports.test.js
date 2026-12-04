@@ -36,7 +36,7 @@ describe('ADIA Orders, Pricing, Products, Reports & Health', () => {
   });
 
   describe('calculateOrderItemsPricing (cross-item 3x$1.00 promo)', () => {
-    test('applies 3x$1.00 across 2 revueltas + 1 queso small pupusas', () => {
+    test('applies 3x$1.00 across 2 small items of type A + 1 of type B', () => {
       const result = ordersRouter.calculateOrderItemsPricing([
         { product_id: 1, quantity: 2, price: '0.40', is_small: true },
         { product_id: 2, quantity: 1, price: '0.40', is_small: true }
@@ -71,7 +71,7 @@ describe('ADIA Orders, Pricing, Products, Reports & Health', () => {
               delivery_cost: '0.00',
               total: '1.00',
               items: [
-                { id: 1, product_id: 1, product_name: 'Revuelta', quantity: 3, line_total: '1.00' }
+                { id: 1, product_id: 1, product_name: 'Item Pequeño', quantity: 3, line_total: '1.00' }
               ]
             },
             {
@@ -150,13 +150,13 @@ describe('ADIA Orders, Pricing, Products, Reports & Health', () => {
           .mockResolvedValueOnce({}) // BEGIN
           .mockResolvedValueOnce({ rows: [{ id: 55, business_day: new Date('2026-11-28T00:00:00Z') }] }) // orderCheck
           .mockResolvedValueOnce({ rows: [] }) // open_days
-          .mockResolvedValueOnce({ rows: [{ id: 1, name: 'Revuelta', price: '0.40', is_small: true }] }) // products
+          .mockResolvedValueOnce({ rows: [{ id: 1, name: 'Item Pequeño', price: '0.40', is_small: true }] }) // products
           .mockResolvedValueOnce({}) // DELETE order_items
           .mockResolvedValueOnce({
             rows: [{ id: 55, business_day: '2026-11-28', is_delivery: false, delivery_cost: '0.00', total: '1.00' }]
           }) // UPDATE orders
           .mockResolvedValueOnce({
-            rows: [{ id: 9, order_id: 55, product_id: 1, masa: 'maíz', quantity: 3, unit_price: '0.40', line_total: '1.00' }]
+            rows: [{ id: 9, order_id: 55, product_id: 1, quantity: 3, unit_price: '0.40', line_total: '1.00' }]
           }) // INSERT order_items
           .mockResolvedValueOnce({}), // COMMIT
         release: jest.fn()
@@ -169,7 +169,7 @@ describe('ADIA Orders, Pricing, Products, Reports & Health', () => {
         .set('Authorization', `Bearer ${token}`)
         .send({
           is_delivery: false,
-          items: [{ product_id: 1, masa: 'maíz', quantity: 3 }]
+          items: [{ product_id: 1, quantity: 3 }]
         });
 
       expect(res.status).toBe(200);
@@ -215,7 +215,6 @@ describe('ADIA Orders, Pricing, Products, Reports & Health', () => {
               order_id: 12,
               business_day: new Date('2026-11-30T00:00:00Z'),
               product_name: '=CMD("calc")',
-              masa: 'maíz',
               quantity: 3,
               unit_price: '0.40',
               line_total: '1.00',
@@ -244,14 +243,14 @@ describe('ADIA Orders, Pricing, Products, Reports & Health', () => {
       db.query
         .mockResolvedValueOnce(mockAuthUser(1))
         .mockResolvedValueOnce({
-          rows: [{ id: 99, name: 'Salsa Extra', masa: null, price: '0.00', is_small: false }]
+          rows: [{ id: 99, name: 'Salsa Extra', price: '0.00', is_small: false }]
         })
         .mockResolvedValueOnce({ rows: [] });
 
       const createRes = await request(app)
         .post('/api/products')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Salsa Extra', masa: '', price: 0, is_small: false });
+        .send({ name: 'Salsa Extra', price: 0, is_small: false });
 
       expect(createRes.status).toBe(201);
 

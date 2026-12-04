@@ -261,7 +261,6 @@ function Dashboard({ onNavigate, selectedDate }) {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-600 capitalize">{product.masa || '-'}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-bold text-blue-700">
@@ -283,9 +282,6 @@ function Dashboard({ onNavigate, selectedDate }) {
                   <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     {t('dashboard.product')}
                   </th>
-                  <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    {t('dashboard.masa')}
-                  </th>
                   <th className="px-4 lg:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
                     {t('dashboard.quantity')}
                   </th>
@@ -306,9 +302,6 @@ function Dashboard({ onNavigate, selectedDate }) {
                           </span>
                         )}
                       </div>
-                    </td>
-                    <td className="px-4 lg:px-6 py-3 lg:py-4 text-sm text-gray-600 capitalize">
-                      {product.masa || '-'}
                     </td>
                     <td className="px-4 lg:px-6 py-3 lg:py-4 text-sm text-gray-900 text-right font-medium">
                       {product.quantity}

@@ -62,7 +62,7 @@ describe('ADIA Backend Auth & Security Hardening', () => {
         {
           id: 7,
           email: 'expired@adia.app',
-          business_name: 'Pupusas Test',
+          business_name: 'Negocio Test',
           is_active: true,
           trial_ends_at: new Date(Date.now() - 86400000).toISOString()
         }

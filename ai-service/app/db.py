@@ -126,7 +126,7 @@ class PostgresTenantRepository:
         with self._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT id, name, masa, price::float AS price, is_small
+                SELECT id, name, price::float AS price, is_small
                 FROM products
                 WHERE user_id = %s
                 ORDER BY id ASC
@@ -262,7 +262,6 @@ class PostgresTenantRepository:
                 """
                 SELECT p.id AS product_id,
                        p.name,
-                       p.masa,
                        COALESCE(SUM(oi.quantity), 0)::int AS total_quantity,
                        COALESCE(SUM(oi.line_total), 0)::float AS total_revenue
                 FROM order_items oi
@@ -270,7 +269,7 @@ class PostgresTenantRepository:
                 JOIN products p ON p.id = oi.product_id
                 WHERE o.user_id = %s
                   AND o.business_day BETWEEN %s::date AND %s::date
-                GROUP BY p.id, p.name, p.masa
+                GROUP BY p.id, p.name
                 ORDER BY total_revenue DESC, total_quantity DESC
                 LIMIT %s
                 """,
@@ -453,13 +452,12 @@ class FakeTenantRepository:
         for o in orders:
             for it in o.get("items", []):
                 pid = it["product_id"]
-                p = prod_lookup.get(pid, {"name": f"Product #{pid}", "masa": None})
+                p = prod_lookup.get(pid, {"name": f"Product #{pid}"})
                 row = agg.setdefault(
                     pid,
                     {
                         "product_id": pid,
                         "name": p["name"],
-                        "masa": p.get("masa"),
                         "total_quantity": 0,
                         "total_revenue": 0.0,
                     },

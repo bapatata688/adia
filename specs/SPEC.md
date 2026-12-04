@@ -15,11 +15,11 @@
 - **Password Recovery (`POST /api/auth/forgot-password`, `POST /api/auth/reset-password`)**: Generates a 64-hex token stored exclusively as a SHA-256 hash in `password_resets` (1-hour expiry). Resetting invalidates all `remember_token` sessions.
 
 ### 2.2 Product Catalog (`/api/products`)
-- Tenant-scoped products with `name`, `masa` (`'maíz'`, `'arroz'`, or `NULL` for beverages/non-dough items), `price` (`NUMERIC(10,2) >= 0`), and `is_small` (eligibility for the 3×\$1.00 bundle pricing).
-- Uniqueness enforced per `(user_id, LOWER(name), COALESCE(masa, ''))`.
+- Tenant-scoped products with `name`, `price` (`NUMERIC(10,2) >= 0`), and `is_small` (eligibility for the 3×\$1.00 bundle pricing).
+- Uniqueness enforced per `(user_id, LOWER(name))`.
 
 ### 2.3 Order Management & Cross-Item 3×\$1.00 Pricing (`/api/orders`)
-- **Cross-Item 3×\$1.00 Promotion**: All items in an order where `product.is_small === true` are pooled together. Every complete group of 3 small items is billed at **\$1.00** total (`0.33 + 0.33 + 0.34`), regardless of dough or filling combination (e.g., 2 *Revuelta* + 1 *Queso* = \$1.00). Remaining small units (`totalSmall % 3`) are billed at their product `unit_price`.
+- **Cross-Item 3×\$1.00 Promotion**: All items in an order where `product.is_small === true` are pooled together. Every complete group of 3 small items is billed at **\$1.00** total (`0.33 + 0.33 + 0.34`), regardless of item combination (e.g., 2 *Snack A* + 1 *Snack B* = \$1.00). Remaining small units (`totalSmall % 3`) are billed at their product `unit_price`.
 - **Delivery Support**: Optional `is_delivery` flag with validated non-negative `delivery_cost`.
 - **Business Day Integrity**: Defaults to `America/El_Salvador` (`UTC-6`) calendar date (`YYYY-MM-DD`). Order creation is blocked (`409 DAY_CLOSED`) if `open_days` marks `business_day` as `is_open = false`.
 - **Order Editing**: Transactional update (`BEGIN` / `COMMIT` / `ROLLBACK`) preserving existing `business_day` when omitted.

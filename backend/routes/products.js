@@ -34,8 +34,7 @@ router.get('/stats/summary', async (req, res) => {
     const result = await db.query(
       `SELECT
          COUNT(*) AS total_products,
-         COUNT(CASE WHEN masa = 'maíz' THEN 1 END) AS maiz_products,
-         COUNT(CASE WHEN masa = 'arroz' THEN 1 END) AS arroz_products,
+         COUNT(CASE WHEN is_small THEN 1 END) AS small_products,
          ROUND(AVG(price), 2) AS avg_price,
          MAX(price) AS max_price,
          MIN(price) AS min_price
@@ -65,10 +64,10 @@ router.get('/stats/summary', async (req, res) => {
 router.get('/', async (req, res) => {
   try {
     const result = await db.query(
-      `SELECT id, name, masa, price, is_small, created_at
+      `SELECT id, name, price, is_small, created_at
        FROM products
        WHERE user_id = $1
-       ORDER BY name, masa`,
+       ORDER BY name`,
       [req.user.id]
     );
 
@@ -101,7 +100,7 @@ router.get('/:id', async (req, res) => {
     }
 
     const result = await db.query(
-      `SELECT id, name, masa, price, is_small, created_at
+      `SELECT id, name, price, is_small, created_at
        FROM products
        WHERE id = $1 AND user_id = $2`,
       [productId, req.user.id]
@@ -134,7 +133,7 @@ router.get('/:id', async (req, res) => {
  */
 router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
   try {
-    const { name, masa, price, is_small } = req.body;
+    const { name, price, is_small } = req.body;
     const userId = req.user.id;
 
     if (!name || typeof name !== 'string' || name.trim() === '') {
@@ -151,23 +150,13 @@ router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
       });
     }
 
-    if (masa !== undefined && masa !== null && String(masa).trim() !== '' && !['maíz', 'arroz'].includes(masa)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Masa debe ser "maíz", "arroz" o vacío'
-      });
-    }
-
-    const normalizedMasa = masa && String(masa).trim() !== '' ? masa : null;
-
     const result = await db.query(
-      `INSERT INTO products (user_id, name, masa, price, is_small)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, name, masa, price, is_small, created_at`,
+      `INSERT INTO products (user_id, name, price, is_small)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, name, price, is_small, created_at`,
       [
         userId,
         name.trim(),
-        normalizedMasa,
         Number(Number.parseFloat(price).toFixed(2)),
         Boolean(is_small)
       ]
@@ -210,7 +199,7 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
       });
     }
 
-    const { name, masa, price, is_small } = req.body;
+    const { name, price, is_small } = req.body;
     const userId = req.user.id;
 
     const existingProduct = await db.query(
@@ -232,13 +221,6 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
       });
     }
 
-    if (masa !== undefined && masa !== null && String(masa).trim() !== '' && !['maíz', 'arroz'].includes(masa)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Masa debe ser "maíz", "arroz" o vacío'
-      });
-    }
-
     if (price !== undefined && !isValidPrice(price)) {
       return res.status(400).json({
         success: false,
@@ -253,11 +235,6 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
     if (name !== undefined) {
       updates.push(`name = $${paramCounter++}`);
       values.push(name.trim());
-    }
-
-    if (masa !== undefined) {
-      updates.push(`masa = $${paramCounter++}`);
-      values.push(masa && String(masa).trim() !== '' ? masa : null);
     }
 
     if (price !== undefined) {
@@ -283,7 +260,7 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
       `UPDATE products
        SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
        WHERE id = $${paramCounter++} AND user_id = $${paramCounter++}
-       RETURNING id, name, masa, price, is_small, created_at`,
+       RETURNING id, name, price, is_small, created_at`,
       values
     );
 

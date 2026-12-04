@@ -37,9 +37,9 @@ describe('i18n, cross-item 3x$1.00 preview & TokenManager', () => {
 
   test('computeOrderPreview applies cross-item 3x$1.00 promo across small items', () => {
     const products = [
-      { id: 1, name: 'Revuelta', price: '0.40', is_small: true },
-      { id: 2, name: 'Queso', price: '0.40', is_small: true },
-      { id: 3, name: 'Horchata', price: '1.00', is_small: false }
+      { id: 1, name: 'Item Pequeño A', price: '0.40', is_small: true },
+      { id: 2, name: 'Item Pequeño B', price: '0.40', is_small: true },
+      { id: 3, name: 'Bebida', price: '1.00', is_small: false }
     ];
     const items = [
       { product_id: 1, quantity: 2 },
