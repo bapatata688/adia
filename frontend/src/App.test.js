@@ -10,8 +10,9 @@ test('renders ADIA login screen and toggles ES/EN language', async () => {
 
   expect(screen.getByText('Inicia sesión para continuar')).toBeInTheDocument();
 
-  const toggleBtn = screen.getByRole('button', { name: /toggle language/i });
+  const toggleBtn = screen.getByRole('button', { name: /cambiar idioma|toggle language/i });
   fireEvent.click(toggleBtn);
 
   expect(screen.getByText('Sign in to continue')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /toggle language/i })).toBeInTheDocument();
 });

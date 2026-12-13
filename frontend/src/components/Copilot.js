@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Bot,
   Send,
@@ -47,21 +47,44 @@ function Copilot({ onNavigate }) {
         ? `${t('copilot.serviceUnavailable')} (${serverMsg})`
         : t('copilot.serviceUnavailable');
     }
-    return serverMsg || 'Error';
+    if (status === 504) {
+      return serverMsg ? `${t('copilot.timeout')} (${serverMsg})` : t('copilot.timeout');
+    }
+    return serverMsg || t('common.error');
+  };
+
+  const formatErrorRef = useRef(formatCopilotError);
+  formatErrorRef.current = formatCopilotError;
+
+  const formatGuardToken = (category, token) => {
+    if (!token) return '';
+    const key = `copilot.${category}.${token}`;
+    const translated = t(key);
+    return translated && translated !== key ? translated : token;
   };
 
   useEffect(() => {
-    setMessages((prev) =>
-      prev.length === 0
-        ? [
-            {
-              id: 'welcome',
-              role: 'assistant',
-              content: t('copilot.welcome')
-            }
-          ]
-        : prev
-    );
+    const welcomeText = t('copilot.welcome');
+    setMessages((prev) => {
+      if (prev.length === 0) {
+        return [
+          {
+            id: 'welcome',
+            role: 'assistant',
+            content: welcomeText
+          }
+        ];
+      }
+      let changed = false;
+      const next = prev.map((msg) => {
+        if (msg.id === 'welcome' && msg.content !== welcomeText) {
+          changed = true;
+          return { ...msg, content: welcomeText };
+        }
+        return msg;
+      });
+      return changed ? next : prev;
+    });
   }, [t]);
 
   useEffect(() => {
@@ -78,7 +101,7 @@ function Copilot({ onNavigate }) {
           notes: data.notes || ''
         });
       } catch (err) {
-        setProfileError(err.message);
+        setProfileError(formatErrorRef.current(err));
       } finally {
         setLoadingProfile(false);
       }
@@ -261,7 +284,11 @@ function Copilot({ onNavigate }) {
                             ) : (
                               <ShieldCheck className="w-3.5 h-3.5" />
                             )}
-                            {t('copilot.guardLabel')}: {tel.guard?.label} ({tel.guard?.layer})
+                            {t('copilot.guardLabel')}:{' '}
+                            {formatGuardToken('guardLabels', tel.guard?.label)}
+                            {tel.guard?.layer
+                              ? ` (${formatGuardToken('guardLayers', tel.guard.layer)})`
+                              : ''}
                           </span>
 
                           {tel.tools?.length > 0 && (

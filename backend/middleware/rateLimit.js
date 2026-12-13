@@ -6,6 +6,8 @@
  * to prevent memory DoS on 512MB instances.
  */
 
+const { resolveRequestLang, tBackend } = require('../utils/i18n');
+
 const DEFAULT_MAX_ENTRIES = 10000;
 
 const registeredStores = new Set();
@@ -52,7 +54,7 @@ const createRateLimiter = ({
   max,
   windowMs,
   keyGenerator = defaultIpKey,
-  message = 'Demasiadas solicitudes. Por favor, intenta de nuevo más tarde.',
+  message = (req) => tBackend(resolveRequestLang(req), 'rateLimit.default'),
   code = 'RATE_LIMIT_EXCEEDED',
   maxEntries = DEFAULT_MAX_ENTRIES,
   skip
@@ -96,10 +98,11 @@ const createRateLimiter = ({
 
     if (entry.count > resolvedMax) {
       const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      const resolvedMessage = typeof message === 'function' ? message(req) : message;
       res.setHeader('Retry-After', String(retryAfterSec));
       return res.status(429).json({
         success: false,
-        error: message,
+        error: resolvedMessage,
         code,
         retryAfter: retryAfterSec
       });
@@ -136,7 +139,7 @@ const globalApiLimiter = createRateLimiter({
   max: () => process.env.RATE_LIMIT_GLOBAL_MAX || 120,
   windowMs: () => process.env.RATE_LIMIT_GLOBAL_WINDOW_MS || 60000,
   keyGenerator: defaultIpKey,
-  message: 'Demasiadas solicitudes desde esta IP. Intenta de nuevo en un momento.'
+  message: (req) => tBackend(resolveRequestLang(req), 'rateLimit.globalApi')
 });
 
 const authIpLimiter = createRateLimiter({
@@ -144,7 +147,7 @@ const authIpLimiter = createRateLimiter({
   max: () => process.env.AUTH_IP_RATE_LIMIT_MAX || 20,
   windowMs: () => process.env.AUTH_IP_RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000,
   keyGenerator: defaultIpKey,
-  message: 'Demasiados intentos de autenticación desde esta IP. Intenta más tarde.'
+  message: (req) => tBackend(resolveRequestLang(req), 'rateLimit.authIp')
 });
 
 const authSensitiveIpLimiter = createRateLimiter({
@@ -152,7 +155,7 @@ const authSensitiveIpLimiter = createRateLimiter({
   max: () => process.env.AUTH_SENSITIVE_IP_RATE_LIMIT_MAX || 10,
   windowMs: () => process.env.AUTH_SENSITIVE_IP_RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000,
   keyGenerator: defaultIpKey,
-  message: 'Demasiadas solicitudes de recuperación o renovación. Intenta más tarde.'
+  message: (req) => tBackend(resolveRequestLang(req), 'rateLimit.authSensitiveIp')
 });
 
 const tenantApiLimiter = createRateLimiter({
@@ -160,7 +163,7 @@ const tenantApiLimiter = createRateLimiter({
   max: () => process.env.RATE_LIMIT_API_MAX || 90,
   windowMs: () => process.env.RATE_LIMIT_API_WINDOW_MS || 60000,
   keyGenerator: userOrIpKey,
-  message: 'Límite de solicitudes de API alcanzado. Intenta de nuevo en unos segundos.'
+  message: (req) => tBackend(resolveRequestLang(req), 'rateLimit.tenantApi')
 });
 
 const copilotChatBurstLimiter = createRateLimiter({
@@ -168,7 +171,7 @@ const copilotChatBurstLimiter = createRateLimiter({
   max: () => process.env.COPILOT_CHAT_RATE_LIMIT_MAX || 10,
   windowMs: () => process.env.COPILOT_CHAT_RATE_LIMIT_WINDOW_MS || 60000,
   keyGenerator: userOrIpKey,
-  message: 'Has enviado demasiadas consultas seguidas al Copilot. Espera un minuto.'
+  message: (req) => tBackend(resolveRequestLang(req), 'rateLimit.copilotChatBurst')
 });
 
 const copilotChatDailyLimiter = createRateLimiter({
@@ -176,7 +179,7 @@ const copilotChatDailyLimiter = createRateLimiter({
   max: () => process.env.COPILOT_CHAT_DAILY_LIMIT || 40,
   windowMs: () => process.env.COPILOT_CHAT_DAILY_WINDOW_MS || 24 * 60 * 60 * 1000,
   keyGenerator: userOrIpKey,
-  message: 'Alcanzaste el límite diario de consultas al Copilot. Intenta mañana.'
+  message: (req) => tBackend(resolveRequestLang(req), 'rateLimit.copilotChatDaily')
 });
 
 const copilotSyncLimiter = createRateLimiter({
@@ -184,7 +187,7 @@ const copilotSyncLimiter = createRateLimiter({
   max: () => process.env.COPILOT_SYNC_RATE_LIMIT_MAX || 3,
   windowMs: () => process.env.COPILOT_SYNC_RATE_LIMIT_WINDOW_MS || 60000,
   keyGenerator: userOrIpKey,
-  message: 'Has sincronizado el perfil demasiadas veces. Espera un minuto.'
+  message: (req) => tBackend(resolveRequestLang(req), 'rateLimit.copilotSync')
 });
 
 const copilotProfileLimiter = createRateLimiter({
@@ -192,7 +195,7 @@ const copilotProfileLimiter = createRateLimiter({
   max: () => process.env.COPILOT_PROFILE_RATE_LIMIT_MAX || 30,
   windowMs: () => process.env.COPILOT_PROFILE_RATE_LIMIT_WINDOW_MS || 60000,
   keyGenerator: userOrIpKey,
-  message: 'Demasiadas solicitudes de perfil. Intenta de nuevo en unos segundos.'
+  message: (req) => tBackend(resolveRequestLang(req), 'rateLimit.copilotProfile')
 });
 
 module.exports = {

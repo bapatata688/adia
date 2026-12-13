@@ -8,8 +8,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../config/database');
 const { logAudit } = require('../middleware/auth');
-
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const { resolveRequestLang, tBackend, isValidDateString } = require('../utils/i18n');
 
 const getElSalvadorDateString = (date = new Date()) => {
   const tz = process.env.TIMEZONE || 'America/El_Salvador';
@@ -89,36 +88,36 @@ const parsePositiveIntId = (rawId) => {
   return parsed;
 };
 
-const validateItemsPayload = (items) => {
+const validateItemsPayload = (items, lang = 'es') => {
   if (!Array.isArray(items) || items.length === 0) {
-    return 'Debe incluir al menos un ítem en el pedido';
+    return tBackend(lang, 'orders.itemsRequired');
   }
 
   for (const item of items) {
     const productId = parsePositiveIntId(item?.product_id);
     if (!productId) {
-      return 'Cada ítem debe tener un product_id válido';
+      return tBackend(lang, 'orders.itemValidProductId');
     }
     if (
       typeof item.quantity === 'boolean' ||
       !Number.isInteger(Number(item.quantity)) ||
       Number(item.quantity) < 1
     ) {
-      return 'Cada ítem debe tener una cantidad entera positiva (>= 1)';
+      return tBackend(lang, 'orders.itemPositiveQuantity');
     }
   }
 
   return null;
 };
 
-const parseDeliveryCost = (isDelivery, deliveryCost) => {
+const parseDeliveryCost = (isDelivery, deliveryCost, lang = 'es') => {
   if (deliveryCost !== undefined && deliveryCost !== null && deliveryCost !== '') {
     if (typeof deliveryCost === 'boolean') {
-      return { error: 'El costo de envío debe ser un número válido no negativo' };
+      return { error: tBackend(lang, 'orders.deliveryCostNumber') };
     }
     const parsed = Number(deliveryCost);
     if (Number.isNaN(parsed) || parsed < 0) {
-      return { error: 'El costo de envío no puede ser negativo ni inválido' };
+      return { error: tBackend(lang, 'orders.deliveryCostNonNegative') };
     }
     return {
       value: isDelivery ? Number(parsed.toFixed(2)) : 0
@@ -131,14 +130,15 @@ const parseDeliveryCost = (isDelivery, deliveryCost) => {
  * GET /api/orders - List orders for a business day in a single SQL query (no N+1)
  */
 router.get('/', async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const userId = req.user.id;
     const { date } = req.query;
 
-    if (date !== undefined && !DATE_REGEX.test(date)) {
+    if (date !== undefined && !isValidDateString(date)) {
       return res.status(400).json({
         success: false,
-        message: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+        message: tBackend(lang, 'orders.invalidDate')
       });
     }
 
@@ -192,12 +192,13 @@ router.get('/', async (req, res, next) => {
  * GET /api/orders/:id - Get a single order
  */
 router.get('/:id', async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const orderId = parsePositiveIntId(req.params.id);
     if (!orderId) {
       return res.status(400).json({
         success: false,
-        message: 'ID de pedido inválido'
+        message: tBackend(lang, 'orders.invalidId')
       });
     }
 
@@ -213,7 +214,7 @@ router.get('/:id', async (req, res, next) => {
     if (orderResult.rows.length === 0) {
       return res.status(404).json({
         success: false,
-        message: 'Pedido no encontrado'
+        message: tBackend(lang, 'orders.notFound')
       });
     }
 
@@ -250,22 +251,23 @@ router.get('/:id', async (req, res, next) => {
  * POST /api/orders - Create new order
  */
 router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   const client = await db.connect();
 
   try {
     const userId = req.user.id;
     const { business_day, is_delivery, delivery_cost, items } = req.body;
 
-    if (business_day !== undefined && !DATE_REGEX.test(business_day)) {
+    if (business_day !== undefined && !isValidDateString(business_day)) {
       return res.status(400).json({
         success: false,
-        message: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+        message: tBackend(lang, 'orders.invalidDate')
       });
     }
 
     const businessDay = business_day || getElSalvadorDateString();
 
-    const itemsError = validateItemsPayload(items);
+    const itemsError = validateItemsPayload(items, lang);
     if (itemsError) {
       return res.status(400).json({
         success: false,
@@ -274,7 +276,7 @@ router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
     }
 
     const isDelivery = Boolean(is_delivery);
-    const deliveryParsed = parseDeliveryCost(isDelivery, delivery_cost);
+    const deliveryParsed = parseDeliveryCost(isDelivery, delivery_cost, lang);
     if (deliveryParsed.error) {
       return res.status(400).json({
         success: false,
@@ -292,11 +294,12 @@ router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
 
     if (openDayResult.rows.length > 0 && openDayResult.rows[0].is_open === false) {
       await client.query('ROLLBACK');
+      const closedMessage = tBackend(lang, 'orders.dayClosedCreate');
       return res.status(409).json({
         success: false,
         code: 'DAY_CLOSED',
-        error: 'No se pueden crear pedidos en un día cerrado',
-        message: 'No se pueden crear pedidos en un día cerrado'
+        error: closedMessage,
+        message: closedMessage
       });
     }
 
@@ -316,7 +319,7 @@ router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
         await client.query('ROLLBACK');
         return res.status(404).json({
           success: false,
-          message: `Producto con ID ${item.product_id} no encontrado o no autorizado`
+          message: tBackend(lang, 'orders.productNotFoundOrUnauthorized', { productId: item.product_id })
         });
       }
       itemsWithProducts.push({
@@ -360,7 +363,7 @@ router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      message: 'Pedido creado exitosamente',
+      message: tBackend(lang, 'orders.createSuccess'),
       data: {
         ...order,
         items: insertedItems
@@ -382,6 +385,7 @@ router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
  * PUT /api/orders/:id - Update existing order
  */
 router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   const client = await db.connect();
 
   try {
@@ -389,21 +393,21 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
     if (!orderId) {
       return res.status(400).json({
         success: false,
-        message: 'ID de pedido inválido'
+        message: tBackend(lang, 'orders.invalidId')
       });
     }
 
     const userId = req.user.id;
     const { business_day, is_delivery, delivery_cost, items } = req.body;
 
-    if (business_day !== undefined && !DATE_REGEX.test(business_day)) {
+    if (business_day !== undefined && !isValidDateString(business_day)) {
       return res.status(400).json({
         success: false,
-        message: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+        message: tBackend(lang, 'orders.invalidDate')
       });
     }
 
-    const itemsError = validateItemsPayload(items);
+    const itemsError = validateItemsPayload(items, lang);
     if (itemsError) {
       return res.status(400).json({
         success: false,
@@ -412,7 +416,7 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
     }
 
     const isDelivery = Boolean(is_delivery);
-    const deliveryParsed = parseDeliveryCost(isDelivery, delivery_cost);
+    const deliveryParsed = parseDeliveryCost(isDelivery, delivery_cost, lang);
     if (deliveryParsed.error) {
       return res.status(400).json({
         success: false,
@@ -431,7 +435,7 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
       await client.query('ROLLBACK');
       return res.status(404).json({
         success: false,
-        message: 'Pedido no encontrado'
+        message: tBackend(lang, 'orders.notFound')
       });
     }
 
@@ -445,11 +449,12 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
 
     if (openDayResult.rows.length > 0 && openDayResult.rows[0].is_open === false) {
       await client.query('ROLLBACK');
+      const closedMessage = tBackend(lang, 'orders.dayClosedUpdate');
       return res.status(409).json({
         success: false,
         code: 'DAY_CLOSED',
-        error: 'No se pueden guardar pedidos en un día cerrado',
-        message: 'No se pueden guardar pedidos en un día cerrado'
+        error: closedMessage,
+        message: closedMessage
       });
     }
 
@@ -468,7 +473,7 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
         await client.query('ROLLBACK');
         return res.status(404).json({
           success: false,
-          message: `Producto con ID ${item.product_id} no encontrado o no autorizado`
+          message: tBackend(lang, 'orders.productNotFoundOrUnauthorized', { productId: item.product_id })
         });
       }
       itemsWithProducts.push({
@@ -513,7 +518,7 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
 
     res.json({
       success: true,
-      message: 'Pedido actualizado exitosamente',
+      message: tBackend(lang, 'orders.updateSuccess'),
       data: {
         ...orderResult.rows[0],
         items: insertedItems
@@ -535,12 +540,13 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
  * DELETE /api/orders/:id - Delete order
  */
 router.delete('/:id', logAudit('DELETE_ORDER'), async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const orderId = parsePositiveIntId(req.params.id);
     if (!orderId) {
       return res.status(400).json({
         success: false,
-        message: 'ID de pedido inválido'
+        message: tBackend(lang, 'orders.invalidId')
       });
     }
 
@@ -552,13 +558,13 @@ router.delete('/:id', logAudit('DELETE_ORDER'), async (req, res, next) => {
     if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
-        message: 'Pedido no encontrado'
+        message: tBackend(lang, 'orders.notFound')
       });
     }
 
     res.json({
       success: true,
-      message: 'Pedido eliminado exitosamente'
+      message: tBackend(lang, 'orders.deleteSuccess')
     });
   } catch (error) {
     next(error);

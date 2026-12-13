@@ -248,7 +248,7 @@ function AppContent() {
               <button
                 type="button"
                 onClick={toggleLang}
-                aria-label="Toggle language"
+                aria-label={t('nav.toggleLanguage')}
                 className="flex items-center gap-1 bg-white bg-opacity-15 hover:bg-opacity-25 px-2.5 py-2 rounded-lg text-xs font-bold transition-all"
               >
                 <Globe className="w-4 h-4" />
@@ -273,7 +273,7 @@ function AppContent() {
                       <p className="text-xs text-gray-600 truncate">{currentUser?.email}</p>
                       {trialDaysRemaining > 0 && (
                         <p className="text-xs text-blue-600 mt-1">
-                          Trial: {trialDaysRemaining} {t('nav.trialRemaining')}
+                          {t('nav.trialPrefix')} {trialDaysRemaining} {t('nav.trialRemaining')}
                         </p>
                       )}
                     </div>
@@ -295,7 +295,7 @@ function AppContent() {
               <button
                 type="button"
                 onClick={toggleLang}
-                aria-label="Toggle language"
+                aria-label={t('nav.toggleLanguage')}
                 className="flex items-center gap-1 bg-white bg-opacity-15 hover:bg-opacity-25 px-2 py-1.5 rounded-lg text-xs font-bold"
               >
                 <Globe className="w-3.5 h-3.5" />
@@ -304,7 +304,7 @@ function AppContent() {
 
               <button
                 onClick={() => setShowMobileMenu(!showMobileMenu)}
-                aria-label="Toggle menu"
+                aria-label={t('nav.toggleMenu')}
                 className="p-2 hover:bg-white hover:bg-opacity-20 rounded-lg transition-all"
               >
                 {showMobileMenu ? (
@@ -346,7 +346,7 @@ function AppContent() {
                   <p className="font-medium truncate">{currentUser?.email}</p>
                   {trialDaysRemaining > 0 && (
                     <p className="mt-1">
-                      Trial: {trialDaysRemaining} {t('nav.trialRemaining')}
+                      {t('nav.trialPrefix')} {trialDaysRemaining} {t('nav.trialRemaining')}
                     </p>
                   )}
                 </div>

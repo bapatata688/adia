@@ -14,6 +14,6 @@ Single-Page Application built with React 18, Tailwind CSS, and Recharts, deploye
 ```bash
 cp .env.example .env
 npm install
-CI=true npm test -- --watchAll=false    # 4 suites, 11/11 tests
+CI=true npm test -- --watchAll=false    # 5 suites, 19/19 tests (App, dateUtils, i18nAndPricing, copilot, apiService)
 npm run build                           # production bundle
 ```

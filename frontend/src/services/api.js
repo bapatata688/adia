@@ -6,8 +6,35 @@
 
 import axios from 'axios';
 import TokenManager from './tokenManager';
+import es from '../i18n/es';
+import en from '../i18n/en';
 
 export const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+
+const getActiveLang = () => {
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('adia_lang') : null;
+    return saved === 'en' ? 'en' : 'es';
+  } catch {
+    return 'es';
+  }
+};
+
+const getApiMessages = () => (getActiveLang() === 'en' ? en.api : es.api);
+
+const normalizeApiError = (error) => {
+  const messages = getApiMessages();
+  const errorMessage =
+    error?.response?.data?.error ||
+    error?.response?.data?.message ||
+    error?.message ||
+    messages.serverRequestError;
+
+  const enhancedError = new Error(errorMessage);
+  enhancedError.response = error?.response;
+  enhancedError.status = error?.response?.status;
+  return enhancedError;
+};
 
 export const api = axios.create({
   baseURL: API_URL,
@@ -40,6 +67,8 @@ const notifyUnauthorized = () => {
 
 api.interceptors.request.use(
   (config) => {
+    config.headers = config.headers || {};
+    config.headers['Accept-Language'] = getActiveLang();
     const token = TokenManager.getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -63,6 +92,7 @@ api.interceptors.response.use(
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
         }).then((token) => {
+          originalRequest.headers = originalRequest.headers || {};
           originalRequest.headers.Authorization = `Bearer ${token}`;
           return api(originalRequest);
         });
@@ -73,41 +103,37 @@ api.interceptors.response.use(
 
       if (!refreshToken) {
         notifyUnauthorized();
-        const err = new Error(error.response?.data?.error || 'Sesión expirada');
+        const err = new Error(error.response?.data?.error || getApiMessages().sessionExpired);
         err.response = error.response;
+        err.status = error.response?.status;
         return Promise.reject(err);
       }
 
       isRefreshing = true;
 
       try {
-        const response = await axios.post(`${API_URL}/auth/refresh`, {
-          refreshToken
-        });
+        const response = await axios.post(
+          `${API_URL}/auth/refresh`,
+          { refreshToken },
+          { headers: { 'Accept-Language': getActiveLang() } }
+        );
         const { accessToken } = response.data;
         TokenManager.setAccessToken(accessToken);
         processQueue(null, accessToken);
+        originalRequest.headers = originalRequest.headers || {};
         originalRequest.headers.Authorization = `Bearer ${accessToken}`;
         return api(originalRequest);
       } catch (refreshError) {
-        processQueue(refreshError, null);
+        const normalizedError = normalizeApiError(refreshError);
+        processQueue(normalizedError, null);
         notifyUnauthorized();
-        return Promise.reject(refreshError);
+        return Promise.reject(normalizedError);
       } finally {
         isRefreshing = false;
       }
     }
 
-    const errorMessage =
-      error.response?.data?.error ||
-      error.response?.data?.message ||
-      error.message ||
-      'Error en la petición al servidor';
-
-    const enhancedError = new Error(errorMessage);
-    enhancedError.response = error.response;
-    enhancedError.status = error.response?.status;
-    return Promise.reject(enhancedError);
+    return Promise.reject(normalizeApiError(error));
   }
 );
 
@@ -129,8 +155,9 @@ export const ordersAPI = {
 
 export const reportsAPI = {
   getDaily: (date) => api.get(`/reports/daily/${date}`),
-  exportCSV: (date) =>
+  exportCSV: (date, lang) =>
     api.get(`/reports/daily/${date}/export`, {
+      params: lang ? { lang } : undefined,
       responseType: 'blob'
     }),
   getSummary: (startDate, endDate) =>

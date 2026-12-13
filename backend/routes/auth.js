@@ -19,6 +19,7 @@ const {
   clearLoginAttempts
 } = require('../middleware/auth');
 const { authIpLimiter, authSensitiveIpLimiter } = require('../middleware/rateLimit');
+const { resolveRequestLang, tBackend } = require('../utils/i18n');
 
 const router = express.Router();
 
@@ -36,6 +37,7 @@ const normalizeEmail = (email) =>
  * POST /api/auth/register
  */
 router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
+  const lang = resolveRequestLang(req);
   const client = await db.connect();
 
   try {
@@ -44,25 +46,25 @@ router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
 
     if (!normalizedEmail || !password || !businessName) {
       return res.status(400).json({
-        error: 'Email, contraseña y nombre del negocio son requeridos'
+        error: tBackend(lang, 'auth.registerRequiredFields')
       });
     }
 
     if (!EMAIL_REGEX.test(normalizedEmail)) {
       return res.status(400).json({
-        error: 'Formato de email inválido'
+        error: tBackend(lang, 'auth.invalidEmail')
       });
     }
 
     if (typeof password !== 'string' || password.length < 8) {
       return res.status(400).json({
-        error: 'La contraseña debe tener al menos 8 caracteres'
+        error: tBackend(lang, 'auth.passwordMinLength')
       });
     }
 
     if (typeof businessName !== 'string' || businessName.trim().length < 2) {
       return res.status(400).json({
-        error: 'El nombre del negocio debe tener al menos 2 caracteres'
+        error: tBackend(lang, 'auth.businessNameMinLength')
       });
     }
 
@@ -76,7 +78,7 @@ router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
     if (existingUser.rows.length > 0) {
       await client.query('ROLLBACK');
       return res.status(409).json({
-        error: 'Este email ya está registrado'
+        error: tBackend(lang, 'auth.emailAlreadyRegistered')
       });
     }
 
@@ -117,7 +119,7 @@ router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
     await client.query('COMMIT');
 
     res.status(201).json({
-      message: 'Usuario registrado exitosamente',
+      message: tBackend(lang, 'auth.registerSuccess'),
       user: {
         id: user.id,
         email: user.email,
@@ -139,7 +141,7 @@ router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
     }
     console.error('Error in register:', error.message);
     res.status(500).json({
-      error: 'Error al registrar usuario'
+      error: tBackend(lang, 'auth.registerError')
     });
   } finally {
     client.release();
@@ -150,13 +152,14 @@ router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
  * POST /api/auth/login
  */
 router.post('/login', authIpLimiter, rateLimitLogin(), async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const { email, password, rememberMe } = req.body;
     const normalizedEmail = normalizeEmail(email);
 
     if (!normalizedEmail || !password) {
       return res.status(400).json({
-        error: 'Email y contraseña son requeridos'
+        error: tBackend(lang, 'auth.loginRequiredFields')
       });
     }
 
@@ -168,7 +171,7 @@ router.post('/login', authIpLimiter, rateLimitLogin(), async (req, res) => {
 
     if (result.rows.length === 0) {
       return res.status(401).json({
-        error: 'Email o contraseña incorrectos',
+        error: tBackend(lang, 'auth.invalidCredentials'),
         code: 'INVALID_CREDENTIALS'
       });
     }
@@ -177,7 +180,7 @@ router.post('/login', authIpLimiter, rateLimitLogin(), async (req, res) => {
 
     if (!user.is_active) {
       return res.status(403).json({
-        error: 'Cuenta desactivada. Contacta al administrador.',
+        error: tBackend(lang, 'auth.accountDisabledAdmin'),
         code: 'ACCOUNT_DISABLED'
       });
     }
@@ -186,7 +189,7 @@ router.post('/login', authIpLimiter, rateLimitLogin(), async (req, res) => {
 
     if (!passwordMatch) {
       return res.status(401).json({
-        error: 'Email o contraseña incorrectos',
+        error: tBackend(lang, 'auth.invalidCredentials'),
         code: 'INVALID_CREDENTIALS'
       });
     }
@@ -219,7 +222,7 @@ router.post('/login', authIpLimiter, rateLimitLogin(), async (req, res) => {
     );
 
     res.json({
-      message: 'Inicio de sesión exitoso',
+      message: tBackend(lang, 'auth.loginSuccess'),
       user: {
         id: user.id,
         email: user.email,
@@ -235,7 +238,7 @@ router.post('/login', authIpLimiter, rateLimitLogin(), async (req, res) => {
   } catch (error) {
     console.error('Error in login:', error.message);
     res.status(500).json({
-      error: 'Error al iniciar sesión'
+      error: tBackend(lang, 'auth.loginError')
     });
   }
 });
@@ -244,6 +247,7 @@ router.post('/login', authIpLimiter, rateLimitLogin(), async (req, res) => {
  * POST /api/auth/logout
  */
 router.post('/logout', requireAuth, logAudit('LOGOUT'), async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     await db.query(
       'UPDATE users SET remember_token = NULL, remember_token_expires_at = NULL WHERE id = $1',
@@ -251,12 +255,12 @@ router.post('/logout', requireAuth, logAudit('LOGOUT'), async (req, res) => {
     );
 
     res.json({
-      message: 'Sesión cerrada exitosamente'
+      message: tBackend(lang, 'auth.logoutSuccess')
     });
   } catch (error) {
     console.error('Error in logout:', error.message);
     res.status(500).json({
-      error: 'Error al cerrar sesión'
+      error: tBackend(lang, 'auth.logoutError')
     });
   }
 });
@@ -265,12 +269,13 @@ router.post('/logout', requireAuth, logAudit('LOGOUT'), async (req, res) => {
  * POST /api/auth/refresh
  */
 router.post('/refresh', authSensitiveIpLimiter, async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const { refreshToken } = req.body;
 
     if (!refreshToken) {
       return res.status(400).json({
-        error: 'Refresh token requerido'
+        error: tBackend(lang, 'auth.refreshTokenRequired')
       });
     }
 
@@ -278,7 +283,7 @@ router.post('/refresh', authSensitiveIpLimiter, async (req, res) => {
 
     if (!userId) {
       return res.status(401).json({
-        error: 'Refresh token inválido o expirado',
+        error: tBackend(lang, 'auth.invalidRefreshToken'),
         code: 'INVALID_REFRESH_TOKEN'
       });
     }
@@ -290,7 +295,7 @@ router.post('/refresh', authSensitiveIpLimiter, async (req, res) => {
 
     if (result.rows.length === 0 || !result.rows[0].is_active) {
       return res.status(401).json({
-        error: 'Usuario no válido',
+        error: tBackend(lang, 'auth.invalidUser'),
         code: 'INVALID_USER'
       });
     }
@@ -304,7 +309,7 @@ router.post('/refresh', authSensitiveIpLimiter, async (req, res) => {
   } catch (error) {
     console.error('Error in refresh:', error.message);
     res.status(500).json({
-      error: 'Error al refrescar token'
+      error: tBackend(lang, 'auth.refreshError')
     });
   }
 });
@@ -313,12 +318,13 @@ router.post('/refresh', authSensitiveIpLimiter, async (req, res) => {
  * POST /api/auth/login-with-remember
  */
 router.post('/login-with-remember', authIpLimiter, rateLimitLogin(), async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const { rememberToken } = req.body;
 
     if (!rememberToken) {
       return res.status(400).json({
-        error: 'Remember token requerido'
+        error: tBackend(lang, 'auth.rememberTokenRequired')
       });
     }
 
@@ -334,7 +340,7 @@ router.post('/login-with-remember', authIpLimiter, rateLimitLogin(), async (req,
 
     if (result.rows.length === 0) {
       return res.status(401).json({
-        error: 'Token inválido o expirado',
+        error: tBackend(lang, 'auth.invalidOrExpiredToken'),
         code: 'INVALID_REMEMBER_TOKEN'
       });
     }
@@ -346,14 +352,14 @@ router.post('/login-with-remember', authIpLimiter, rateLimitLogin(), async (req,
       new Date(user.remember_token_expires_at) <= new Date()
     ) {
       return res.status(401).json({
-        error: 'Token expirado',
+        error: tBackend(lang, 'auth.tokenExpired'),
         code: 'INVALID_REMEMBER_TOKEN'
       });
     }
 
     if (!user.is_active) {
       return res.status(403).json({
-        error: 'Cuenta desactivada',
+        error: tBackend(lang, 'auth.accountDisabled'),
         code: 'ACCOUNT_DISABLED'
       });
     }
@@ -373,7 +379,7 @@ router.post('/login-with-remember', authIpLimiter, rateLimitLogin(), async (req,
     );
 
     res.json({
-      message: 'Sesión restaurada',
+      message: tBackend(lang, 'auth.sessionRestored'),
       user: {
         id: user.id,
         email: user.email,
@@ -389,7 +395,7 @@ router.post('/login-with-remember', authIpLimiter, rateLimitLogin(), async (req,
   } catch (error) {
     console.error('Error in login-with-remember:', error.message);
     res.status(500).json({
-      error: 'Error al restaurar sesión'
+      error: tBackend(lang, 'auth.restoreSessionError')
     });
   }
 });
@@ -398,6 +404,7 @@ router.post('/login-with-remember', authIpLimiter, rateLimitLogin(), async (req,
  * GET /api/auth/me
  */
 router.get('/me', requireAuth, async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const result = await db.query(
       `SELECT id, email, business_name, created_at, last_login_at, trial_ends_at, is_active
@@ -407,7 +414,7 @@ router.get('/me', requireAuth, async (req, res) => {
 
     if (result.rows.length === 0) {
       return res.status(404).json({
-        error: 'Usuario no encontrado'
+        error: tBackend(lang, 'auth.userNotFound')
       });
     }
 
@@ -429,7 +436,7 @@ router.get('/me', requireAuth, async (req, res) => {
   } catch (error) {
     console.error('Error in /me:', error.message);
     res.status(500).json({
-      error: 'Error al obtener información del usuario'
+      error: tBackend(lang, 'auth.getUserError')
     });
   }
 });
@@ -438,13 +445,14 @@ router.get('/me', requireAuth, async (req, res) => {
  * PUT /api/auth/update-profile
  */
 router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const userId = req.user.id;
     const { businessName, currentPassword, newPassword } = req.body;
 
-    if (!businessName && !newPassword) {
+    if (businessName === undefined && newPassword === undefined) {
       return res.status(400).json({
-        error: 'Debe proporcionar al menos un campo para actualizar'
+        error: tBackend(lang, 'auth.updateProfileNoFields')
       });
     }
 
@@ -455,7 +463,7 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
     if (businessName !== undefined) {
       if (typeof businessName !== 'string' || businessName.trim().length < 2) {
         return res.status(400).json({
-          error: 'El nombre del negocio debe tener al menos 2 caracteres'
+          error: tBackend(lang, 'auth.businessNameMinLength')
         });
       }
       updates.push(`business_name = $${paramCounter++}`);
@@ -465,13 +473,13 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
     if (newPassword) {
       if (!currentPassword) {
         return res.status(400).json({
-          error: 'Debe proporcionar la contraseña actual para cambiarla'
+          error: tBackend(lang, 'auth.currentPasswordRequired')
         });
       }
 
       if (typeof newPassword !== 'string' || newPassword.length < 8) {
         return res.status(400).json({
-          error: 'La nueva contraseña debe tener al menos 8 caracteres'
+          error: tBackend(lang, 'auth.newPasswordMinLength')
         });
       }
 
@@ -482,7 +490,7 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
 
       if (userResult.rows.length === 0) {
         return res.status(404).json({
-          error: 'Usuario no encontrado'
+          error: tBackend(lang, 'auth.userNotFound')
         });
       }
 
@@ -493,13 +501,19 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
 
       if (!passwordMatch) {
         return res.status(401).json({
-          error: 'Contraseña actual incorrecta'
+          error: tBackend(lang, 'auth.incorrectCurrentPassword')
         });
       }
 
       const newPasswordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
       updates.push(`password_hash = $${paramCounter++}`);
       values.push(newPasswordHash);
+    }
+
+    if (updates.length === 0) {
+      return res.status(400).json({
+        error: tBackend(lang, 'auth.updateProfileNoFields')
+      });
     }
 
     values.push(userId);
@@ -514,7 +528,7 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
     const result = await db.query(query, values);
 
     res.json({
-      message: 'Perfil actualizado exitosamente',
+      message: tBackend(lang, 'auth.updateProfileSuccess'),
       user: {
         id: result.rows[0].id,
         email: result.rows[0].email,
@@ -524,7 +538,7 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
   } catch (error) {
     console.error('Error in update-profile:', error.message);
     res.status(500).json({
-      error: 'Error al actualizar perfil'
+      error: tBackend(lang, 'auth.updateProfileError')
     });
   }
 });
@@ -533,12 +547,13 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
  * POST /api/auth/forgot-password
  */
 router.post('/forgot-password', authIpLimiter, rateLimitLogin(), async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const normalizedEmail = normalizeEmail(req.body?.email);
 
     if (!normalizedEmail) {
       return res.status(400).json({
-        error: 'Email requerido'
+        error: tBackend(lang, 'auth.emailRequired')
       });
     }
 
@@ -549,7 +564,7 @@ router.post('/forgot-password', authIpLimiter, rateLimitLogin(), async (req, res
 
     if (userResult.rows.length === 0) {
       return res.json({
-        message: 'Si el email existe, recibirás instrucciones para resetear tu contraseña'
+        message: tBackend(lang, 'auth.forgotPasswordAccepted')
       });
     }
 
@@ -571,13 +586,13 @@ router.post('/forgot-password', authIpLimiter, rateLimitLogin(), async (req, res
     );
 
     res.json({
-      message: 'Si el email existe, recibirás instrucciones para resetear tu contraseña',
+      message: tBackend(lang, 'auth.forgotPasswordAccepted'),
       ...(process.env.NODE_ENV === 'test' && { resetToken })
     });
   } catch (error) {
     console.error('Error in forgot-password:', error.message);
     res.status(500).json({
-      error: 'Error al procesar solicitud'
+      error: tBackend(lang, 'auth.processRequestError')
     });
   }
 });
@@ -586,6 +601,7 @@ router.post('/forgot-password', authIpLimiter, rateLimitLogin(), async (req, res
  * POST /api/auth/reset-password
  */
 router.post('/reset-password', authSensitiveIpLimiter, async (req, res) => {
+  const lang = resolveRequestLang(req);
   const client = await db.connect();
 
   try {
@@ -593,13 +609,13 @@ router.post('/reset-password', authSensitiveIpLimiter, async (req, res) => {
 
     if (!token || !newPassword) {
       return res.status(400).json({
-        error: 'Token y nueva contraseña son requeridos'
+        error: tBackend(lang, 'auth.resetPasswordRequired')
       });
     }
 
     if (typeof newPassword !== 'string' || newPassword.length < 8) {
       return res.status(400).json({
-        error: 'La contraseña debe tener al menos 8 caracteres'
+        error: tBackend(lang, 'auth.passwordMinLength')
       });
     }
 
@@ -620,7 +636,7 @@ router.post('/reset-password', authSensitiveIpLimiter, async (req, res) => {
     if (tokenResult.rows.length === 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({
-        error: 'Token inválido o expirado',
+        error: tBackend(lang, 'auth.invalidOrExpiredToken'),
         code: 'INVALID_TOKEN'
       });
     }
@@ -647,7 +663,7 @@ router.post('/reset-password', authSensitiveIpLimiter, async (req, res) => {
     await client.query('COMMIT');
 
     res.json({
-      message: 'Contraseña actualizada exitosamente'
+      message: tBackend(lang, 'auth.passwordUpdatedSuccess')
     });
   } catch (error) {
     try {
@@ -657,7 +673,7 @@ router.post('/reset-password', authSensitiveIpLimiter, async (req, res) => {
     }
     console.error('Error in reset-password:', error.message);
     res.status(500).json({
-      error: 'Error al resetear contraseña'
+      error: tBackend(lang, 'auth.resetPasswordError')
     });
   } finally {
     client.release();

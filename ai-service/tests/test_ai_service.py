@@ -322,3 +322,130 @@ def test_chat_uses_history_context_and_blocks_history_smuggling():
 def test_numeric_grounding_supports_us_dollar_prefix():
     assert verify_numeric_grounding("Total sales were US$7.75.", [{"total_sales": 7.75}]) is True
     assert verify_numeric_grounding("Total sales were US$999.00.", [{"total_sales": 7.75}]) is False
+
+
+def test_mock_llm_localizes_cited_metrics_and_units_by_language():
+    client, _ = _make_client()
+
+    es_sales = client.post(
+        "/v1/chat",
+        headers=HEADERS,
+        json={
+            "user_id": 1,
+            "business_name": "Comercial La Bendición",
+            "message": "Muéstrame las ventas totales y los productos más vendidos esta semana.",
+            "language": "es",
+        },
+    )
+    assert es_sales.status_code == 200
+    es_body = es_sales.json()
+    es_labels = {m["label"] for m in es_body["cited_metrics"]}
+    assert {"Ventas Totales", "Pedidos", "Producto Top"} <= es_labels
+    assert "uds." in es_body["answer"]
+    assert "units" not in es_body["answer"]
+
+    en_sales = client.post(
+        "/v1/chat",
+        headers=HEADERS,
+        json={
+            "user_id": 1,
+            "business_name": "Comercial La Bendición",
+            "message": "Show me my total sales and best-selling products this week.",
+            "language": "en",
+        },
+    )
+    assert en_sales.status_code == 200
+    en_body = en_sales.json()
+    en_labels = {m["label"] for m in en_body["cited_metrics"]}
+    assert {"Total Sales", "Orders", "Top Product"} <= en_labels
+    assert "units" in en_body["answer"]
+    assert "uds." not in en_body["answer"]
+
+    es_days = client.post(
+        "/v1/chat",
+        headers=HEADERS,
+        json={"user_id": 1, "message": "¿Qué días estuvieron cerrados este mes?", "language": "es"},
+    )
+    assert es_days.status_code == 200
+    assert es_days.json()["cited_metrics"] == [
+        {
+            "label": "Días Abiertos / Cerrados",
+            "value": "1 abiertos / 1 cerrados",
+            "source_tool": "get_open_days_status",
+        }
+    ]
+
+    en_days = client.post(
+        "/v1/chat",
+        headers=HEADERS,
+        json={"user_id": 1, "message": "Which days were closed this month?", "language": "en"},
+    )
+    assert en_days.status_code == 200
+    assert en_days.json()["cited_metrics"] == [
+        {
+            "label": "Open / Closed Days",
+            "value": "1 open / 1 closed",
+            "source_tool": "get_open_days_status",
+        }
+    ]
+
+    es_sim = client.post(
+        "/v1/chat",
+        headers=HEADERS,
+        json={"user_id": 1, "message": "Simula 4 productos pequeños con $1.50 de envío", "language": "es"},
+    )
+    assert es_sim.status_code == 200
+    assert es_sim.json()["cited_metrics"][0]["label"] == "Total Simulado"
+
+    en_sim = client.post(
+        "/v1/chat",
+        headers=HEADERS,
+        json={"user_id": 1, "message": "Simulate 6 small items with 3x$1.00 promo", "language": "en"},
+    )
+    assert en_sim.status_code == 200
+    assert en_sim.json()["cited_metrics"][0]["label"] == "Simulated Total"
+
+
+def test_mock_llm_rag_snippet_is_single_language():
+    client, _ = _make_client()
+    assert client.post("/v1/index", headers=HEADERS, json={"user_id": 1}).status_code == 200
+
+    es_res = client.post(
+        "/v1/chat",
+        headers=HEADERS,
+        json={
+            "user_id": 1,
+            "business_name": "Comercial La Bendición",
+            "message": "¿Cuál es el giro de mi negocio y horario?",
+            "language": "es",
+        },
+    )
+    assert es_res.status_code == 200
+    es_answer = es_res.json()["answer"]
+    assert "Comercial La Bendición" in es_answer
+    assert "Nombre del negocio:" in es_answer
+    assert "Giro de negocio:" in es_answer
+    assert "Business Name:" not in es_answer
+    assert "Industry / Giro de negocio:" not in es_answer
+    assert "Operating hours / Horarios:" not in es_answer
+    assert "Policies / Políticas:" not in es_answer
+    assert "Operational notes:" not in es_answer
+
+    en_res = client.post(
+        "/v1/chat",
+        headers=HEADERS,
+        json={
+            "user_id": 1,
+            "business_name": "Comercial La Bendición",
+            "message": "Summarize my business policies and store description.",
+            "language": "en",
+        },
+    )
+    assert en_res.status_code == 200
+    en_answer = en_res.json()["answer"]
+    assert "Comercial La Bendición" in en_answer
+    assert "Business Name:" in en_answer
+    assert "Industry:" in en_answer
+    assert "Giro de negocio" not in en_answer
+    assert "Horarios:" not in en_answer
+    assert "Políticas:" not in en_answer

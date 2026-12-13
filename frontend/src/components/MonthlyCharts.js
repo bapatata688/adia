@@ -110,7 +110,8 @@ function MonthlyCharts({ onNavigate }) {
   const handleExportChartCsv = () => {
     if (!chartData.length) return;
 
-    const firstCol = chartType === 'ingresos' ? 'Fecha' : 'Producto';
+    const firstCol =
+      chartType === 'ingresos' ? t('monthlyCharts.dateCol') : t('monthlyCharts.productCol');
     const headers = [firstCol, t('monthlyCharts.salesLabel'), secondarySeriesName];
     const escapeCell = (v) => {
       let s = String(v ?? '');
@@ -131,8 +132,9 @@ function MonthlyCharts({ onNavigate }) {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     const ym = `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, '0')}`;
+    const slug = t(`monthlyCharts.csvSlugs.${chartType}`);
     link.href = url;
-    link.setAttribute('download', `adia_${chartType}_${ym}.csv`);
+    link.setAttribute('download', `adia_${slug}_${ym}.csv`);
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -192,7 +194,7 @@ function MonthlyCharts({ onNavigate }) {
         <div className="flex items-center justify-between mb-6">
           <button
             onClick={goToPreviousMonth}
-            aria-label="Previous month"
+            aria-label={t('common.prevMonth')}
             className="p-2 hover:bg-blue-50 rounded-lg transition-colors"
           >
             <ChevronLeft className="w-5 h-5 text-gray-600" />
@@ -202,7 +204,7 @@ function MonthlyCharts({ onNavigate }) {
 
           <button
             onClick={goToNextMonth}
-            aria-label="Next month"
+            aria-label={t('common.nextMonth')}
             className="p-2 hover:bg-blue-50 rounded-lg transition-colors"
           >
             <ChevronRight className="w-5 h-5 text-gray-600" />

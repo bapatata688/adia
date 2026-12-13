@@ -1,7 +1,7 @@
 # ADIA v2.5.1 — Inteligencia Digital Adaptativa para Administración
 
 [![CI](https://github.com/bapatata688/adia/actions/workflows/ci.yml/badge.svg)](https://github.com/bapatata688/adia/actions/workflows/ci.yml)
-![Checks](https://img.shields.io/badge/Checks%20Automatizados-89%2F89%20PASS-10b981)
+![Checks](https://img.shields.io/badge/Checks%20Automatizados-114%2F114%20PASS-10b981)
 ![FinOps](https://img.shields.io/badge/Presupuesto%20FinOps-%3C%20%241.00%2Fmes-0ea5e9)
 ![License](https://img.shields.io/badge/Licencia-MIT-64748b)
 
@@ -27,7 +27,7 @@ flowchart LR
   Edge["Google Edge IAM (Cloud Run)<br/>--no-allow-unauthenticated → 403 a $0"]
   AI["FastAPI + Pydantic v2 (Cloud Run 1 GiB)<br/>Cap 64KB → HMAC → Guard ONNX → FinOps Guard"]
   DB[("Neon PostgreSQL 16 + pgvector<br/>OLTP + vector(384) HNSW + Auditoría")]
-  Gemini["Gemini AI Studio (gen-lang-client-0713850177)<br/>billingEnabled: false · max 3 hops · 512 out tokens"]
+  Gemini["Gemini AI Studio (gen-lang-client-0713850177)<br/>billingEnabled: false · max 3 hops · 1024 tokens de salida"]
   MCP["Servidor MCP FastMCP (stdio)<br/>5 Tools de Solo Lectura por Tenant"]
 
   Client -->|"HTTPS + Access JWT"| API
@@ -65,7 +65,7 @@ En lugar de pagar un segundo LLM como juez o cargar PyTorch en producción, ADIA
 |---|---|---|
 | **`xTRam1/safe-guard-prompt-injection`** (`n=800` held-out) | Acc `0.9725` · Prec `0.9792` · Rec `0.9325` · **F1 `0.9553`** · FPR `0.0091` · **ROC-AUC `0.9909`** | Alta precisión en distribución con menos de 1% de falsos positivos. |
 | **`ADIA Bilingual ES/EN`** (`n=20`) | Solo cabeza ONNX: Prec `1.0` · Rec `0.80` · F1 `0.8889` · FPR `0.0` · AUC `1.0000`<br/>**Capa 1 léxica + Capa 2 ONNX:** **1.0000 F1 (0 FP, 0 FN)** | Las reglas léxicas cubren exfiltración específica del dominio sin falsos bloqueos. |
-| **`deepset/prompt-injections`** (`n=116` externo OOD) | MLP: Rec `0.1000` · **ROC-AUC `0.7205`** vs LogReg **ROC-AUC `0.8039`** | Hallazgo transparente de *domain shift* documentado en [`ml/prompt_guard/MODEL_CARD.md`](./ml/prompt_guard/MODEL_CARD.md). |
+| **`deepset/prompt-injections`** (`n=116` externo OOD) | MLP: Rec `0.1000` · **ROC-AUC `0.7205`** vs LogReg **ROC-AUC `0.8039`** | Hallazgo transparente de *domain shift* documentado en [`ml/prompt_guard/artifacts/MODEL_CARD.md`](./ml/prompt_guard/artifacts/MODEL_CARD.md). |
 
 ---
 
@@ -75,7 +75,7 @@ En lugar de pagar un segundo LLM como juez o cargar PyTorch en producción, ADIA
   - **Borde externo**: Cloud Run desplegado con `--no-allow-unauthenticated`; cualquier petición anónima es rechazada en Google Frontend (`403`) a **$0 de cómputo**. Express (`backend/services/gcpAuth.js`) firma JWTs RS256 usando `crypto` nativo, intercambia `id_token`s OIDC (caché *single-flight*, *fail-closed* con `REQUIRE_GCP_IAM_AUTH=true`) y limpia caché ante `401`/`403`.
   - **Guard interno**: FastAPI valida `X-Internal-Auth` con `hmac.compare_digest` en UTF-8 y limita fallos de autenticación (`10/min` por IP).
 - **Rate Limiting Acotado en Memoria**: Express (`MAX_ENTRIES=10,000`) y FastAPI (`OrderedDict max_keys=5,000`) evitan agotamiento de memoria (*OOM*) en instancias de 512 MB / 1 GiB. Auth apila límites por `${ip}:${email}` (`5/15m`) + IP (`20/15m`) contra rotación de emails; FastAPI extrae la IP **más a la derecha** de `X-Forwarded-For` en producción y bloquea payloads *chunked* mayores a `64 KB` (`413`).
-- **Guardián FinOps Fail-Closed (`FinOpsBudgetGuard`)**: `reserve_chat()` reserva bajo lock el peor caso (`input + 512`) antes de llamar a Gemini y reconcilia el gasto real en `try/finally`, con topes de `80` req/día global, `25`/usuario, techo mensual de `$0.90 USD`, `max_hops=3` y `max_tool_calls=5`.
+- **Guardián FinOps Fail-Closed (`FinOpsBudgetGuard`)**: `reserve_chat()` reserva bajo lock el peor caso (`input + 1024`) antes de llamar a Gemini y reconcilia el gasto real en `try/finally`, con topes de `80` req/día global, `25`/usuario, techo mensual de `$0.90 USD`, `max_hops=3` y `max_tool_calls=5`.
 - **Seguridad OLTP y Multi-Tenant**: Separación estricta de tokens `access`/`refresh`, tokens de sesión/recuperación hasheados con SHA-256, allowlist de tablas en `validateOwnership`, cero N+1 en órdenes (`LEFT JOIN + json_agg`), calendario `America/El_Salvador (UTC-6)`, rechazo `409 DAY_CLOSED` en `POST` y `PUT`, y exportación CSV segura contra inyección de fórmulas.
 
 ---
@@ -103,7 +103,7 @@ En lugar de pagar un segundo LLM como juez o cargar PyTorch en producción, ADIA
 docker compose up --build
 ```
 
-- Frontend: `http://localhost:3000` · Backend: `http://localhost:5000` (`GET /health`) · AI Service: `http://localhost:8000` (`GET /health`) · PostgreSQL (`pgvector:pg16`): `localhost:5432`
+- Frontend: `http://localhost:3000` · Backend: `http://localhost:5000` (`GET /health`) · Servicio IA: `http://localhost:8080` (`GET /health`) · PostgreSQL (`pgvector:pg16`): `localhost:5432`
 
 Cargar datos de demostración (`demo@adia.app`):
 
@@ -121,7 +121,7 @@ psql "$DATABASE_URL" -f database/schema.sql
 cd backend && cp .env.example .env && npm install && npm run dev
 
 # 3. Microservicio IA
-cd ai-service && cp .env.example .env && pip install -r requirements.txt && uvicorn app.main:app --port 8000
+cd ai-service && cp .env.example .env && pip install -r requirements.txt && uvicorn app.main:app --port 8080
 
 # 4. Frontend
 cd frontend && cp .env.example .env && npm install && npm start
@@ -129,16 +129,16 @@ cd frontend && cp .env.example .env && npm install && npm start
 
 ---
 
-## Verificación QA (`89 / 89` Checks)
+## Verificación QA (`114 / 114` Verificaciones)
 
 ```bash
-# 1. Backend Jest + Supertest (4 suites, 31/31 tests)
+# 1. Backend Jest + Supertest (5 suites, 45/45 pruebas)
 cd backend && npm test
 
-# 2. Frontend Jest y build de producción (4 suites, 11/11 tests)
+# 2. Frontend Jest y build de producción (5 suites, 19/19 pruebas)
 cd frontend && CI=true npm test -- --watchAll=false && npm run build
 
-# 3. Python AI Service Pytest (23/23 tests)
+# 3. Python AI Service Pytest (26/26 pruebas)
 pytest ai-service/tests -v
 
 # 4. Eval Harness de Agentes (24/24 casos dorados con ONNX real)

@@ -7,8 +7,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/database');
-
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const { resolveRequestLang, tBackend, isValidDateString } = require('../utils/i18n');
 
 const getElSalvadorDateString = (offsetDays = 0) => {
   const tz = process.env.TIMEZONE || 'America/El_Salvador';
@@ -46,14 +45,15 @@ const escapeCsvCell = (val) => {
  * GET /api/reports/daily/:date
  */
 router.get('/daily/:date', async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const { date } = req.params;
     const userId = req.user.id;
 
-    if (!DATE_REGEX.test(date)) {
+    if (!isValidDateString(date)) {
       return res.status(400).json({
         success: false,
-        error: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+        error: tBackend(lang, 'reports.invalidDate')
       });
     }
 
@@ -134,14 +134,15 @@ router.get('/daily/:date', async (req, res, next) => {
  * GET /api/reports/daily/:date/export
  */
 router.get('/daily/:date/export', async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const { date } = req.params;
     const userId = req.user.id;
 
-    if (!DATE_REGEX.test(date)) {
+    if (!isValidDateString(date)) {
       return res.status(400).json({
         success: false,
-        error: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+        error: tBackend(lang, 'reports.invalidDate')
       });
     }
 
@@ -168,21 +169,13 @@ router.get('/daily/:date/export', async (req, res, next) => {
     if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
-        error: 'No hay pedidos para esta fecha'
+        error: tBackend(lang, 'reports.noOrdersForDate')
       });
     }
 
-    const headers = [
-      'Fecha',
-      'Pedido',
-      'Producto',
-      'Cantidad',
-      'Precio Unit.',
-      'Subtotal',
-      'Entrega',
-      'Costo Envío',
-      'Total Pedido'
-    ];
+    const headers = tBackend(lang, 'reports.csvHeaders');
+    const yesText = tBackend(lang, 'common.yes');
+    const noText = tBackend(lang, 'common.no');
 
     let csvContent = headers.join(',') + '\n';
 
@@ -195,7 +188,7 @@ router.get('/daily/:date/export', async (req, res, next) => {
           escapeCsvCell(row.quantity),
           Number.parseFloat(row.unit_price ?? 0).toFixed(2),
           Number.parseFloat(row.line_total ?? 0).toFixed(2),
-          row.is_delivery ? 'Sí' : 'No',
+          row.is_delivery ? yesText : noText,
           Number.parseFloat(row.delivery_cost ?? 0).toFixed(2),
           Number.parseFloat(row.order_total ?? 0).toFixed(2)
         ].join(',') + '\n';
@@ -211,12 +204,13 @@ router.get('/daily/:date/export', async (req, res, next) => {
     }, 0);
 
     csvContent += '\n';
-    csvContent += 'RESUMEN DEL DÍA\n';
-    csvContent += `Total de pedidos:,${orderIds.size}\n`;
-    csvContent += `Total de ventas:,$${totalSales.toFixed(2)}\n`;
+    csvContent += `${tBackend(lang, 'reports.csvSummaryTitle')}\n`;
+    csvContent += `${tBackend(lang, 'reports.csvTotalOrders')},${orderIds.size}\n`;
+    csvContent += `${tBackend(lang, 'reports.csvTotalSales')},$${totalSales.toFixed(2)}\n`;
 
+    const filenamePrefix = tBackend(lang, 'reports.csvFilenamePrefix');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename=ventas_${date}.csv`);
+    res.setHeader('Content-Disposition', `attachment; filename=${filenamePrefix}_${date}.csv`);
 
     res.send('\uFEFF' + csvContent);
   } catch (error) {
@@ -228,21 +222,22 @@ router.get('/daily/:date/export', async (req, res, next) => {
  * GET /api/reports/summary
  */
 router.get('/summary', async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const userId = req.user.id;
     const { start_date, end_date } = req.query;
 
-    if (start_date !== undefined && !DATE_REGEX.test(start_date)) {
+    if (start_date !== undefined && !isValidDateString(start_date)) {
       return res.status(400).json({
         success: false,
-        error: 'Formato de start_date inválido (usar YYYY-MM-DD)'
+        error: tBackend(lang, 'reports.invalidStartDate')
       });
     }
 
-    if (end_date !== undefined && !DATE_REGEX.test(end_date)) {
+    if (end_date !== undefined && !isValidDateString(end_date)) {
       return res.status(400).json({
         success: false,
-        error: 'Formato de end_date inválido (usar YYYY-MM-DD)'
+        error: tBackend(lang, 'reports.invalidEndDate')
       });
     }
 

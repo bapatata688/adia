@@ -37,7 +37,7 @@ function Dashboard({ onNavigate, selectedDate }) {
       const reportData = response.data;
 
       if (!reportData || !reportData.data || !reportData.data.totals) {
-        throw new Error('Estructura de respuesta inválida');
+        throw new Error(t('dashboard.invalidResponse'));
       }
 
       setSummary({
@@ -47,12 +47,12 @@ function Dashboard({ onNavigate, selectedDate }) {
         products: reportData.data.products || []
       });
     } catch (err) {
-      const errorMessage = err.response?.data?.error || err.message || 'Error desconocido';
+      const errorMessage = err.response?.data?.error || err.message || t('common.unknownError');
       setError(errorMessage);
     } finally {
       setLoading(false);
     }
-  }, [selectedDate]);
+  }, [selectedDate, t]);
 
   useEffect(() => {
     loadDashboardData();

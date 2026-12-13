@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 
 function DailyReport({ onNavigate, selectedDate, onDateChange }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -47,12 +47,12 @@ function DailyReport({ onNavigate, selectedDate, onDateChange }) {
     try {
       setExporting(true);
       setError(null);
-      const response = await reportsAPI.exportCSV(selectedDate);
+      const response = await reportsAPI.exportCSV(selectedDate, lang);
 
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `ventas_${selectedDate}.csv`);
+      link.setAttribute('download', `${t('dailyReport.csvFilePrefix')}_${selectedDate}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();

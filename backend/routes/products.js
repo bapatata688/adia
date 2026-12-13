@@ -7,6 +7,7 @@
 const express = require('express');
 const db = require('../config/database');
 const { logAudit } = require('../middleware/auth');
+const { resolveRequestLang, tBackend } = require('../utils/i18n');
 
 const router = express.Router();
 
@@ -30,6 +31,7 @@ const isValidPrice = (price) => {
  * GET /api/products/stats/summary
  */
 router.get('/stats/summary', async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const result = await db.query(
       `SELECT
@@ -53,7 +55,7 @@ router.get('/stats/summary', async (req, res) => {
     console.error('Error getting product stats:', error.message);
     res.status(500).json({
       success: false,
-      error: 'Error al obtener estadísticas'
+      error: tBackend(lang, 'products.statsError')
     });
   }
 });
@@ -62,6 +64,7 @@ router.get('/stats/summary', async (req, res) => {
  * GET /api/products
  */
 router.get('/', async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const result = await db.query(
       `SELECT id, name, price, is_small, created_at
@@ -81,7 +84,7 @@ router.get('/', async (req, res) => {
     console.error('Error getting products:', error.message);
     res.status(500).json({
       success: false,
-      error: 'Error al obtener productos'
+      error: tBackend(lang, 'products.listError')
     });
   }
 });
@@ -90,12 +93,13 @@ router.get('/', async (req, res) => {
  * GET /api/products/:id
  */
 router.get('/:id', async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const productId = parsePositiveIntId(req.params.id);
     if (!productId) {
       return res.status(400).json({
         success: false,
-        error: 'ID de producto inválido'
+        error: tBackend(lang, 'products.invalidId')
       });
     }
 
@@ -109,7 +113,7 @@ router.get('/:id', async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
-        error: 'Producto no encontrado'
+        error: tBackend(lang, 'products.notFound')
       });
     }
 
@@ -123,7 +127,7 @@ router.get('/:id', async (req, res) => {
     console.error('Error getting product:', error.message);
     res.status(500).json({
       success: false,
-      error: 'Error al obtener producto'
+      error: tBackend(lang, 'products.getError')
     });
   }
 });
@@ -132,6 +136,7 @@ router.get('/:id', async (req, res) => {
  * POST /api/products
  */
 router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const { name, price, is_small } = req.body;
     const userId = req.user.id;
@@ -139,14 +144,14 @@ router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
     if (!name || typeof name !== 'string' || name.trim() === '') {
       return res.status(400).json({
         success: false,
-        error: 'El nombre del producto es requerido'
+        error: tBackend(lang, 'products.nameRequired')
       });
     }
 
     if (!isValidPrice(price)) {
       return res.status(400).json({
         success: false,
-        error: 'El precio es requerido y debe ser un número mayor o igual a 0'
+        error: tBackend(lang, 'products.priceRequiredValid')
       });
     }
 
@@ -164,7 +169,7 @@ router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: 'Producto creado exitosamente',
+      message: tBackend(lang, 'products.createSuccess'),
       data: {
         product: result.rows[0]
       }
@@ -175,13 +180,13 @@ router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
     if (error.code === '23505') {
       return res.status(409).json({
         success: false,
-        error: 'Ya existe un producto similar'
+        error: tBackend(lang, 'products.duplicate')
       });
     }
 
     res.status(500).json({
       success: false,
-      error: 'Error al crear producto'
+      error: tBackend(lang, 'products.createError')
     });
   }
 });
@@ -190,12 +195,13 @@ router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
  * PUT /api/products/:id
  */
 router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const productId = parsePositiveIntId(req.params.id);
     if (!productId) {
       return res.status(400).json({
         success: false,
-        error: 'ID de producto inválido'
+        error: tBackend(lang, 'products.invalidId')
       });
     }
 
@@ -210,21 +216,21 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
     if (existingProduct.rows.length === 0) {
       return res.status(404).json({
         success: false,
-        error: 'Producto no encontrado'
+        error: tBackend(lang, 'products.notFound')
       });
     }
 
     if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
       return res.status(400).json({
         success: false,
-        error: 'El nombre del producto no puede estar vacío'
+        error: tBackend(lang, 'products.nameEmpty')
       });
     }
 
     if (price !== undefined && !isValidPrice(price)) {
       return res.status(400).json({
         success: false,
-        error: 'El precio debe ser un número mayor o igual a 0'
+        error: tBackend(lang, 'products.priceValid')
       });
     }
 
@@ -250,7 +256,7 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
     if (updates.length === 0) {
       return res.status(400).json({
         success: false,
-        error: 'No se proporcionaron campos para actualizar'
+        error: tBackend(lang, 'products.noUpdateFields')
       });
     }
 
@@ -266,7 +272,7 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
 
     res.json({
       success: true,
-      message: 'Producto actualizado exitosamente',
+      message: tBackend(lang, 'products.updateSuccess'),
       data: {
         product: result.rows[0]
       }
@@ -277,13 +283,13 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
     if (error.code === '23505') {
       return res.status(409).json({
         success: false,
-        error: 'Ya existe un producto similar'
+        error: tBackend(lang, 'products.duplicate')
       });
     }
 
     res.status(500).json({
       success: false,
-      error: 'Error al actualizar producto'
+      error: tBackend(lang, 'products.updateError')
     });
   }
 });
@@ -292,12 +298,13 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
  * DELETE /api/products/:id
  */
 router.delete('/:id', logAudit('DELETE_PRODUCT'), async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const productId = parsePositiveIntId(req.params.id);
     if (!productId) {
       return res.status(400).json({
         success: false,
-        error: 'ID de producto inválido'
+        error: tBackend(lang, 'products.invalidId')
       });
     }
 
@@ -309,13 +316,13 @@ router.delete('/:id', logAudit('DELETE_PRODUCT'), async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
-        error: 'Producto no encontrado'
+        error: tBackend(lang, 'products.notFound')
       });
     }
 
     res.json({
       success: true,
-      message: 'Producto eliminado exitosamente',
+      message: tBackend(lang, 'products.deleteSuccess'),
       data: {
         deletedProduct: result.rows[0]
       }
@@ -326,13 +333,13 @@ router.delete('/:id', logAudit('DELETE_PRODUCT'), async (req, res) => {
     if (error.code === '23503') {
       return res.status(400).json({
         success: false,
-        error: 'No se puede eliminar: el producto está siendo usado en pedidos'
+        error: tBackend(lang, 'products.deleteInUse')
       });
     }
 
     res.status(500).json({
       success: false,
-      error: 'Error al eliminar producto'
+      error: tBackend(lang, 'products.deleteError')
     });
   }
 });

@@ -1,7 +1,25 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { LanguageProvider, useLanguage } from '../i18n/LanguageContext';
+import es from '../i18n/es';
+import en from '../i18n/en';
 import { computeOrderPreview } from '../components/NewOrder';
 import TokenManager from '../services/tokenManager';
+
+const collectKeys = (obj, prefix = '') => {
+  const keys = [];
+  for (const key of Object.keys(obj).sort()) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    const val = obj[key];
+    if (Array.isArray(val)) {
+      keys.push(`${path}[len=${val.length}]`);
+    } else if (val && typeof val === 'object') {
+      keys.push(...collectKeys(val, path));
+    } else {
+      keys.push(path);
+    }
+  }
+  return keys;
+};
 
 function LangProbe() {
   const { lang, toggleLang, t } = useLanguage();
@@ -64,5 +82,11 @@ describe('i18n, cross-item 3x$1.00 preview & TokenManager', () => {
     TokenManager.clearAll();
     expect(TokenManager.hasValidSession()).toBe(false);
     expect(localStorage.getItem('adia_lang')).toBe('en');
+  });
+
+  test('es and en dictionaries have 1:1 key parity and normalized 3x$1 badge', () => {
+    expect(collectKeys(es)).toEqual(collectKeys(en));
+    expect(es.common.promoBadge).toBe('3x$1');
+    expect(en.common.promoBadge).toBe('3x$1');
   });
 });

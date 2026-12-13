@@ -10,6 +10,7 @@ const helmet = require('helmet');
 require('dotenv').config();
 
 const db = require('./config/database');
+const { resolveRequestLang, tBackend } = require('./utils/i18n');
 const { requireAuth } = require('./middleware/auth');
 const { globalApiLimiter, tenantApiLimiter } = require('./middleware/rateLimit');
 
@@ -65,7 +66,7 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept-Language'],
   exposedHeaders: ['Content-Range', 'X-Content-Range'],
   maxAge: 86400
 };
@@ -143,9 +144,10 @@ app.use('/api/copilot', requireAuth, copilotRoutes);
 
 // 404 handler
 app.use((req, res) => {
+  const lang = resolveRequestLang(req);
   res.status(404).json({
     success: false,
-    error: 'Ruta no encontrada',
+    error: tBackend(lang, 'server.routeNotFound'),
     path: req.path,
     method: req.method
   });
@@ -153,6 +155,8 @@ app.use((req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
+  const lang = resolveRequestLang(req);
+
   if (NODE_ENV !== 'test') {
     console.error('Global error:', err.message);
   }
@@ -160,15 +164,15 @@ app.use((err, req, res, next) => {
   if (err.message && err.message.includes('CORS')) {
     return res.status(403).json({
       success: false,
-      error: 'Origen no permitido por CORS',
-      message: NODE_ENV === 'development' ? err.message : 'Acceso denegado'
+      error: tBackend(lang, 'server.corsNotAllowed'),
+      message: NODE_ENV === 'development' ? err.message : tBackend(lang, 'server.accessDenied')
     });
   }
 
   if (err.code === '23503') {
     return res.status(400).json({
       success: false,
-      error: 'No se puede eliminar: elemento usado en otros registros',
+      error: tBackend(lang, 'server.foreignKeyConstraint'),
       code: err.code
     });
   }
@@ -176,7 +180,7 @@ app.use((err, req, res, next) => {
   if (err.code === '23505') {
     return res.status(409).json({
       success: false,
-      error: 'Registro duplicado',
+      error: tBackend(lang, 'server.duplicateRecord'),
       code: err.code
     });
   }
@@ -184,7 +188,7 @@ app.use((err, req, res, next) => {
   if (err.name === 'ValidationError') {
     return res.status(400).json({
       success: false,
-      error: 'Error de validación',
+      error: tBackend(lang, 'server.validationError'),
       details: err.message
     });
   }
@@ -192,23 +196,24 @@ app.use((err, req, res, next) => {
   if (err.name === 'JsonWebTokenError') {
     return res.status(401).json({
       success: false,
-      error: 'Token inválido'
+      error: tBackend(lang, 'auth.invalidToken')
     });
   }
 
   if (err.name === 'TokenExpiredError') {
     return res.status(401).json({
       success: false,
-      error: 'Token expirado'
+      error: tBackend(lang, 'auth.tokenExpired')
     });
   }
 
   const statusCode = err.status || err.statusCode || 500;
+  const fallbackError = tBackend(lang, 'server.internalError');
   const errorResponse = {
     success: false,
     error: statusCode >= 500 && NODE_ENV === 'production'
-      ? 'Error interno del servidor'
-      : (err.message || 'Error interno del servidor'),
+      ? fallbackError
+      : (err.message || fallbackError),
     timestamp: new Date().toISOString()
   };
 

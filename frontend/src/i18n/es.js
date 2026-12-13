@@ -11,6 +11,9 @@ const es = {
     close: 'Cerrar',
     retry: 'Intentar de nuevo',
     error: 'Error',
+    unknownError: 'Error desconocido',
+    prevMonth: 'Mes anterior',
+    nextMonth: 'Mes siguiente',
     yes: 'Sí',
     no: 'No',
     units: 'uds',
@@ -21,7 +24,11 @@ const es = {
     actions: 'Acciones',
     salesSystem: 'Sistema de Ventas',
     myBusiness: 'Mi Negocio',
-    promoBadge: '3x1$'
+    promoBadge: '3x$1'
+  },
+  api: {
+    sessionExpired: 'Sesión expirada',
+    serverRequestError: 'Error en la petición al servidor'
   },
   nav: {
     dashboard: 'Dashboard',
@@ -35,7 +42,10 @@ const es = {
     copilot: 'Copilot IA',
     logout: 'Cerrar Sesión',
     trialRemaining: 'días restantes',
-    trialBanner: 'días restantes de prueba'
+    trialBanner: 'días restantes de prueba',
+    trialPrefix: 'Prueba:',
+    toggleLanguage: 'Cambiar idioma',
+    toggleMenu: 'Alternar menú'
   },
   auth: {
     appName: 'Adia',
@@ -89,7 +99,8 @@ const es = {
     forgotSuccess: 'Si el email existe, recibirás instrucciones para resetear tu contraseña',
     forgotError: 'Error al procesar solicitud',
     resetSuccess: 'Contraseña actualizada exitosamente',
-    resetError: 'Error al resetear contraseña'
+    resetError: 'Error al resetear contraseña',
+    noRefreshToken: 'No hay token de renovación disponible'
   },
   dashboard: {
     title: 'Dashboard',
@@ -113,7 +124,8 @@ const es = {
     quantity: 'Cantidad',
     emptyTitle: 'No hay pedidos aún',
     emptyDesc: 'Comienza agregando tu primer pedido del día',
-    createFirstOrder: 'Crear Primer Pedido'
+    createFirstOrder: 'Crear Primer Pedido',
+    invalidResponse: 'Estructura de respuesta inválida'
   },
   products: {
     title: 'Productos',
@@ -190,7 +202,8 @@ const es = {
     deliveryTotal: 'Total envíos:',
     emptyTitle: 'No hay datos para este día',
     emptyDesc: 'Selecciona una fecha diferente o crea pedidos',
-    top5Title: 'Top 5 Productos Más Vendidos'
+    top5Title: 'Top 5 Productos Más Vendidos',
+    csvFilePrefix: 'ventas'
   },
   monthlyCharts: {
     title: 'Gráficos Mensuales',
@@ -212,7 +225,14 @@ const es = {
     dayPrefix: 'Día',
     emptyTitle: 'No hay datos para este mes',
     emptyDesc: 'Selecciona un mes diferente o registra ventas',
-    exportCsv: 'Exportar Datos CSV'
+    exportCsv: 'Exportar Datos CSV',
+    dateCol: 'Fecha',
+    productCol: 'Producto',
+    csvSlugs: {
+      ingresos: 'ingresos',
+      productos: 'productos',
+      top5: 'top5'
+    }
   },
   openDays: {
     title: 'Días Abiertos',
@@ -263,7 +283,18 @@ const es = {
     syncSuccess: 'Perfil guardado e indexado',
     chunksSuffix: 'chunks vectoriales actualizados',
     rateLimited: 'Demasiadas consultas al Copilot o límite temporal alcanzado. Espera un momento e intenta de nuevo.',
-    serviceUnavailable: 'El servicio de Copilot IA no está disponible temporalmente o alcanzó su límite operativo.'
+    serviceUnavailable: 'El servicio de Copilot IA no está disponible temporalmente o alcanzó su límite operativo.',
+    timeout: 'El servicio de Copilot IA tardó demasiado en responder. Intenta de nuevo en unos segundos.',
+    guardLabels: {
+      BENIGN: 'Seguro',
+      INJECTION: 'Inyección'
+    },
+    guardLayers: {
+      lexical_rules: 'reglas léxicas',
+      onnx_shared_head: 'clasificador ONNX',
+      onnx_transformer: 'transformador ONNX',
+      rules_only: 'solo reglas'
+    }
   }
 };
 

@@ -16,6 +16,6 @@ Node.js 20 / Express API handling multi-tenant POS transactions, JWT session lif
 ```bash
 cp .env.example .env
 npm install
-npm test        # 4 suites, 31/31 Jest + Supertest tests
+npm test        # 5 suites, 45/45 Jest + Supertest tests (auth, ordersAndReports, copilot, rateLimitAndSecurity, i18nAndBugFixes)
 npm run dev     # local dev server
 ```

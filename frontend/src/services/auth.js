@@ -7,8 +7,25 @@
 import axios from 'axios';
 import { api, API_URL } from './api';
 import TokenManager from './tokenManager';
+import es from '../i18n/es';
+import en from '../i18n/en';
 
 export { TokenManager };
+
+const getActiveLang = () => {
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('adia_lang') : null;
+    return saved === 'en' ? 'en' : 'es';
+  } catch {
+    return 'es';
+  }
+};
+
+const getAuthHeaders = () => ({
+  'Accept-Language': getActiveLang()
+});
+
+const getAuthMessages = () => (getActiveLang() === 'en' ? en.auth : es.auth);
 
 const AUTH_ENDPOINTS = {
   LOGIN: `${API_URL}/auth/login`,
@@ -20,11 +37,15 @@ const AUTH_ENDPOINTS = {
 };
 
 export const login = async (email, password, rememberMe = false) => {
-  const response = await axios.post(AUTH_ENDPOINTS.LOGIN, {
-    email,
-    password,
-    rememberMe
-  });
+  const response = await axios.post(
+    AUTH_ENDPOINTS.LOGIN,
+    {
+      email,
+      password,
+      rememberMe
+    },
+    { headers: getAuthHeaders() }
+  );
 
   const { user, tokens } = response.data;
   TokenManager.setAccessToken(tokens.accessToken);
@@ -38,12 +59,16 @@ export const login = async (email, password, rememberMe = false) => {
 };
 
 export const register = async (email, password, businessName, rememberMe = false) => {
-  const response = await axios.post(AUTH_ENDPOINTS.REGISTER, {
-    email,
-    password,
-    businessName,
-    rememberMe
-  });
+  const response = await axios.post(
+    AUTH_ENDPOINTS.REGISTER,
+    {
+      email,
+      password,
+      businessName,
+      rememberMe
+    },
+    { headers: getAuthHeaders() }
+  );
 
   const { user, tokens } = response.data;
   TokenManager.setAccessToken(tokens.accessToken);
@@ -73,10 +98,14 @@ export const refreshAccessToken = async () => {
   try {
     const refreshToken = TokenManager.getRefreshToken();
     if (!refreshToken) {
-      throw new Error('No refresh token available');
+      throw new Error(getAuthMessages().noRefreshToken);
     }
 
-    const response = await axios.post(AUTH_ENDPOINTS.REFRESH, { refreshToken });
+    const response = await axios.post(
+      AUTH_ENDPOINTS.REFRESH,
+      { refreshToken },
+      { headers: getAuthHeaders() }
+    );
     const { accessToken } = response.data;
     TokenManager.setAccessToken(accessToken);
 
@@ -89,9 +118,13 @@ export const refreshAccessToken = async () => {
 
 export const loginWithRemember = async (rememberToken) => {
   try {
-    const response = await axios.post(AUTH_ENDPOINTS.LOGIN_WITH_REMEMBER, {
-      rememberToken
-    });
+    const response = await axios.post(
+      AUTH_ENDPOINTS.LOGIN_WITH_REMEMBER,
+      {
+        rememberToken
+      },
+      { headers: getAuthHeaders() }
+    );
 
     const { user, tokens } = response.data;
     TokenManager.setAccessToken(tokens.accessToken);
@@ -126,15 +159,23 @@ export const updateProfile = async (updates) => {
 };
 
 export const forgotPassword = async (email) => {
-  const response = await axios.post(AUTH_ENDPOINTS.FORGOT_PASSWORD, { email });
+  const response = await axios.post(
+    AUTH_ENDPOINTS.FORGOT_PASSWORD,
+    { email },
+    { headers: getAuthHeaders() }
+  );
   return response.data;
 };
 
 export const resetPassword = async (token, newPassword) => {
-  const response = await axios.post(AUTH_ENDPOINTS.RESET_PASSWORD, {
-    token,
-    newPassword
-  });
+  const response = await axios.post(
+    AUTH_ENDPOINTS.RESET_PASSWORD,
+    {
+      token,
+      newPassword
+    },
+    { headers: getAuthHeaders() }
+  );
   return response.data;
 };
 

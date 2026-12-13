@@ -1,7 +1,7 @@
 # ADIA v2.5.1 — Adaptive Digital Intelligence for Administration
 
 [![CI](https://github.com/bapatata688/adia/actions/workflows/ci.yml/badge.svg)](https://github.com/bapatata688/adia/actions/workflows/ci.yml)
-![Checks](https://img.shields.io/badge/Automated%20Checks-89%2F89%20PASS-10b981)
+![Checks](https://img.shields.io/badge/Automated%20Checks-114%2F114%20PASS-10b981)
 ![FinOps](https://img.shields.io/badge/FinOps%20Budget-%3C%20%241.00%2Fmo-0ea5e9)
 ![License](https://img.shields.io/badge/License-MIT-64748b)
 
@@ -27,7 +27,7 @@ flowchart LR
   Edge["Google Edge IAM (Cloud Run)<br/>--no-allow-unauthenticated → 403 at $0"]
   AI["FastAPI + Pydantic v2 (Cloud Run 1 GiB)<br/>64KB Cap → HMAC → Pre-LLM ONNX Guard → FinOps Guard"]
   DB[("Neon PostgreSQL 16 + pgvector<br/>OLTP + vector(384) HNSW + Audit")]
-  Gemini["Gemini AI Studio (gen-lang-client-0713850177)<br/>billingEnabled: false · max 3 hops · 512 out tokens"]
+  Gemini["Gemini AI Studio (gen-lang-client-0713850177)<br/>billingEnabled: false · max 3 hops · 1024 out tokens"]
   MCP["FastMCP Server (stdio)<br/>5 Read-Only Tenant Tools"]
 
   Client -->|"HTTPS + Access JWT"| API
@@ -65,7 +65,7 @@ Instead of forcing an external LLM-as-a-Judge call or running heavy PyTorch in p
 |---|---|---|
 | **`xTRam1/safe-guard-prompt-injection`** (`n=800` held-out) | Acc `0.9725` · Prec `0.9792` · Rec `0.9325` · **F1 `0.9553`** · FPR `0.0091` · **ROC-AUC `0.9909`** | Strong in-distribution accuracy with &lt;1% false positives on benign queries. |
 | **`ADIA Bilingual ES/EN`** (`n=20`) | ONNX Head alone: Prec `1.0` · Rec `0.80` · F1 `0.8889` · FPR `0.0` · AUC `1.0000`<br/>**Layer 1 Lexical + Layer 2 ONNX:** **1.0000 F1 (0 FP, 0 FN)** | Deterministic domain rules close tenant-exfiltration gaps while keeping zero false positives. |
-| **`deepset/prompt-injections`** (`n=116` external OOD) | MLP: Rec `0.1000` · **ROC-AUC `0.7205`** vs LogReg **ROC-AUC `0.8039`** | Honest out-of-distribution domain-shift finding documented transparently in [`ml/prompt_guard/MODEL_CARD.md`](./ml/prompt_guard/MODEL_CARD.md). |
+| **`deepset/prompt-injections`** (`n=116` external OOD) | MLP: Rec `0.1000` · **ROC-AUC `0.7205`** vs LogReg **ROC-AUC `0.8039`** | Honest out-of-distribution domain-shift finding documented transparently in [`ml/prompt_guard/artifacts/MODEL_CARD.md`](./ml/prompt_guard/artifacts/MODEL_CARD.md). |
 
 ---
 
@@ -75,7 +75,7 @@ Instead of forcing an external LLM-as-a-Judge call or running heavy PyTorch in p
   - **Outer Edge**: Cloud Run deployed with `--no-allow-unauthenticated`; anonymous traffic is rejected by Google Frontend (`403`) at **$0 compute**. Express (`backend/services/gcpAuth.js`) signs RS256 assertions via Node built-in `crypto`, exchanges OIDC `id_token`s (single-flight cache, fail-closed `REQUIRE_GCP_IAM_AUTH=true`), and auto-clears stale tokens on `401`/`403`.
   - **Inner Gate**: FastAPI verifies `X-Internal-Auth` using UTF-8 constant-time `hmac.compare_digest` and rate-limits failed auth attempts (`10/min` per IP).
 - **Bounded Memory Rate Limiting**: Express (`MAX_ENTRIES=10,000`) & FastAPI (`OrderedDict max_keys=5,000`) prevent memory DoS (`OOM`) on 512 MB / 1 GiB instances. Auth routes enforce composite `${ip}:${email}` (`5/15m`) + outer IP (`20/15m`) locks to block email rotation; FastAPI extracts the **rightmost** `X-Forwarded-For` IP in production and caps streamed chunked bodies at `64 KB` (`413`).
-- **Fail-Closed `FinOpsBudgetGuard`**: `reserve_chat()` locks worst-case tokens (`input + 512`) prior to Gemini calls and reconciles actual usage in `try/finally`, enforcing `80` req/day global, `25`/user, `$0.90/month` soft ceiling, `max_hops=3`, and `max_tool_calls=5`.
+- **Fail-Closed `FinOpsBudgetGuard`**: `reserve_chat()` locks worst-case tokens (`input + 1024`) prior to Gemini calls and reconciles actual usage in `try/finally`, enforcing `80` req/day global, `25`/user, `$0.90/month` soft ceiling, `max_hops=3`, and `max_tool_calls=5`.
 - **OLTP & Multi-Tenant Hardening**: Strict `access` vs `refresh` JWT discrimination, SHA-256 hashed reset/remember tokens, `validateOwnership` table allowlists, single-query `LEFT JOIN + json_agg` orders (zero N+1), `America/El_Salvador (UTC-6)` dates, `409 DAY_CLOSED` enforcement on both `POST` and `PUT`, and CSV `NUMERIC` + formula-injection neutralization.
 
 ---
@@ -103,7 +103,7 @@ Instead of forcing an external LLM-as-a-Judge call or running heavy PyTorch in p
 docker compose up --build
 ```
 
-- Frontend: `http://localhost:3000` · Backend: `http://localhost:5000` (`GET /health`) · AI Service: `http://localhost:8000` (`GET /health`) · PostgreSQL (`pgvector:pg16`): `localhost:5432`
+- Frontend: `http://localhost:3000` · Backend: `http://localhost:5000` (`GET /health`) · AI Service: `http://localhost:8080` (`GET /health`) · PostgreSQL (`pgvector:pg16`): `localhost:5432`
 
 Seed optional demo data (`demo@adia.app`):
 
@@ -121,7 +121,7 @@ psql "$DATABASE_URL" -f database/schema.sql
 cd backend && cp .env.example .env && npm install && npm run dev
 
 # 3. AI Service
-cd ai-service && cp .env.example .env && pip install -r requirements.txt && uvicorn app.main:app --port 8000
+cd ai-service && cp .env.example .env && pip install -r requirements.txt && uvicorn app.main:app --port 8080
 
 # 4. Frontend
 cd frontend && cp .env.example .env && npm install && npm start
@@ -129,16 +129,16 @@ cd frontend && cp .env.example .env && npm install && npm start
 
 ---
 
-## Verification & Quality Assurance (`89 / 89` Checks)
+## Verification & Quality Assurance (`114 / 114` Checks)
 
 ```bash
-# 1. Backend Jest + Supertest (4 suites, 31/31 tests)
+# 1. Backend Jest + Supertest (5 suites, 45/45 tests)
 cd backend && npm test
 
-# 2. Frontend Jest & Production Build (4 suites, 11/11 tests)
+# 2. Frontend Jest & Production Build (5 suites, 19/19 tests)
 cd frontend && CI=true npm test -- --watchAll=false && npm run build
 
-# 3. Python AI Service Pytest (23/23 tests)
+# 3. Python AI Service Pytest (26/26 tests)
 pytest ai-service/tests -v
 
 # 4. Agent Evaluation Harness (24/24 golden cases with real ONNX runtime)

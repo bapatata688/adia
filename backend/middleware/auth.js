@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const db = require('../config/database');
 const { registerClearHook } = require('./rateLimit');
+const { resolveRequestLang, tBackend } = require('../utils/i18n');
 
 const resolveJwtSecret = () => {
   if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim() !== '') {
@@ -79,12 +80,13 @@ const isInvalidTokenType = (decoded) =>
   decoded.type === 'refresh' || (decoded.type !== undefined && decoded.type !== 'access');
 
 const authenticateToken = async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const token = extractToken(req);
 
     if (!token) {
       return res.status(401).json({
-        error: 'Token de autenticación requerido',
+        error: tBackend(lang, 'auth.noToken'),
         code: 'NO_TOKEN'
       });
     }
@@ -95,20 +97,20 @@ const authenticateToken = async (req, res, next) => {
     } catch (err) {
       if (err.name === 'TokenExpiredError') {
         return res.status(401).json({
-          error: 'Token expirado',
+          error: tBackend(lang, 'auth.tokenExpired'),
           code: 'TOKEN_EXPIRED'
         });
       }
 
       return res.status(401).json({
-        error: 'Token inválido',
+        error: tBackend(lang, 'auth.invalidToken'),
         code: 'INVALID_TOKEN'
       });
     }
 
     if (isInvalidTokenType(decoded)) {
       return res.status(401).json({
-        error: 'Tipo de token inválido',
+        error: tBackend(lang, 'auth.invalidTokenType'),
         code: 'INVALID_TOKEN_TYPE'
       });
     }
@@ -120,7 +122,7 @@ const authenticateToken = async (req, res, next) => {
 
     if (result.rows.length === 0) {
       return res.status(401).json({
-        error: 'Usuario no encontrado',
+        error: tBackend(lang, 'auth.userNotFound'),
         code: 'USER_NOT_FOUND'
       });
     }
@@ -129,7 +131,7 @@ const authenticateToken = async (req, res, next) => {
 
     if (!user.is_active) {
       return res.status(403).json({
-        error: 'Cuenta desactivada',
+        error: tBackend(lang, 'auth.accountDisabled'),
         code: 'ACCOUNT_DISABLED'
       });
     }
@@ -146,7 +148,7 @@ const authenticateToken = async (req, res, next) => {
 
     if (process.env.ENFORCE_TRIAL === 'true' && trialExpired) {
       return res.status(403).json({
-        error: 'Período de prueba expirado',
+        error: tBackend(lang, 'auth.trialExpired'),
         code: 'TRIAL_EXPIRED'
       });
     }
@@ -155,7 +157,7 @@ const authenticateToken = async (req, res, next) => {
   } catch (error) {
     console.error('Error in authenticateToken:', error.message);
     return res.status(500).json({
-      error: 'Error interno del servidor'
+      error: tBackend(lang, 'server.internalError')
     });
   }
 };
@@ -336,6 +338,7 @@ const rateLimitLogin = (maxAttempts, windowMs) => {
     }
 
     if (attempts.count >= limit) {
+      const lang = resolveRequestLang(req);
       const retryAfterSec = Math.max(1, Math.ceil((attempts.resetAt - now) / 1000));
       const waitTime = Math.ceil(retryAfterSec / 60);
       res.setHeader('Retry-After', String(retryAfterSec));
@@ -343,7 +346,7 @@ const rateLimitLogin = (maxAttempts, windowMs) => {
       res.setHeader('X-RateLimit-Remaining', '0');
       res.setHeader('X-RateLimit-Reset', String(Math.ceil(attempts.resetAt / 1000)));
       return res.status(429).json({
-        error: `Demasiados intentos. Intenta de nuevo en ${waitTime} minutos.`,
+        error: tBackend(lang, 'auth.loginRateLimit', { waitTime }),
         code: 'RATE_LIMIT_EXCEEDED',
         retryAfter: attempts.resetAt
       });
@@ -375,10 +378,11 @@ const clearLoginAttempts = (ipOrEmail, email = undefined) => {
 
 const validateOwnership = (tableName, paramName = 'id') => {
   return async (req, res, next) => {
+    const lang = resolveRequestLang(req);
     try {
       if (!ALLOWED_TABLES.has(tableName)) {
         return res.status(400).json({
-          error: 'Recurso no permitido',
+          error: tBackend(lang, 'auth.invalidResourceTable'),
           code: 'INVALID_RESOURCE_TABLE'
         });
       }
@@ -387,7 +391,7 @@ const validateOwnership = (tableName, paramName = 'id') => {
       const resourceId = Number(rawId);
       if (!Number.isInteger(resourceId) || resourceId <= 0) {
         return res.status(400).json({
-          error: 'ID de recurso inválido',
+          error: tBackend(lang, 'auth.invalidResourceId'),
           code: 'INVALID_ID'
         });
       }
@@ -401,13 +405,13 @@ const validateOwnership = (tableName, paramName = 'id') => {
 
       if (result.rows.length === 0) {
         return res.status(404).json({
-          error: 'Recurso no encontrado'
+          error: tBackend(lang, 'auth.resourceNotFound')
         });
       }
 
       if (result.rows[0].user_id !== userId) {
         return res.status(403).json({
-          error: 'No tienes permiso para acceder a este recurso',
+          error: tBackend(lang, 'auth.forbidden'),
           code: 'FORBIDDEN'
         });
       }
@@ -416,7 +420,7 @@ const validateOwnership = (tableName, paramName = 'id') => {
     } catch (error) {
       console.error('Error in validateOwnership:', error.message);
       return res.status(500).json({
-        error: 'Error interno del servidor'
+        error: tBackend(lang, 'server.internalError')
       });
     }
   };

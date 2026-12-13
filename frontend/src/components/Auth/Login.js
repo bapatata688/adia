@@ -233,7 +233,7 @@ const Login = ({ onLoginSuccess }) => {
       <button
         type="button"
         onClick={toggleLang}
-        aria-label="Toggle language"
+        aria-label={t('nav.toggleLanguage')}
         className="absolute top-4 right-4 z-20 flex items-center gap-1.5 bg-white/90 hover:bg-white text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm transition-all"
       >
         <Globe className="w-4 h-4" />

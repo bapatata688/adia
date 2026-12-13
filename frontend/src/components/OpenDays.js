@@ -186,7 +186,7 @@ function OpenDays({ onNavigate }) {
         <div className="flex items-center justify-between mb-6">
           <button
             onClick={goToPreviousMonth}
-            aria-label="Previous month"
+            aria-label={t('common.prevMonth')}
             className="p-2 hover:bg-blue-50 rounded-lg transition-colors"
           >
             <ChevronLeft className="w-5 h-5 md:w-6 md:h-6 text-gray-600" />
@@ -204,7 +204,7 @@ function OpenDays({ onNavigate }) {
 
           <button
             onClick={goToNextMonth}
-            aria-label="Next month"
+            aria-label={t('common.nextMonth')}
             className="p-2 hover:bg-blue-50 rounded-lg transition-colors"
           >
             <ChevronRight className="w-5 h-5 md:w-6 md:h-6 text-gray-600" />

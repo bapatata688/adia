@@ -10,6 +10,7 @@
 const express = require('express');
 const db = require('../config/database');
 const { getCloudRunIdToken, clearTokenCache } = require('../services/gcpAuth');
+const { resolveRequestLang, tBackend } = require('../utils/i18n');
 const {
   copilotChatBurstLimiter,
   copilotChatDailyLimiter,
@@ -23,25 +24,26 @@ const getAiServiceUrl = () => (process.env.AI_SERVICE_URL || '').trim().replace(
 const getInternalSecret = () => process.env.INTERNAL_SERVICE_SECRET || '';
 const getAiTimeoutMs = () => Number(process.env.AI_REQUEST_TIMEOUT_MS) || 55000;
 
-const sanitizeUpstreamMessage = (parsed, fallback) => {
-  const raw = parsed && (parsed.detail || parsed.error || parsed.message);
-  if (typeof raw !== 'string') return fallback;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 300) return fallback;
-  if (
-    /https?:\/\/|bearer\s+|internal_service_secret|private_key|-----begin|aiza[0-9a-z_-]{10,}|traceback|at\s+\S+\s+\(/i.test(
-      trimmed
-    )
-  ) {
-    return fallback;
-  }
-  return trimmed;
+const AI_ERROR_CODE_TO_KEY = {
+  AI_SERVICE_UNAVAILABLE: 'copilot.aiUnavailable',
+  AI_RATE_LIMIT_EXCEEDED: 'copilot.aiRateLimit',
+  AI_BUDGET_EXCEEDED: 'copilot.aiBudgetExceeded',
+  AI_SERVICE_TIMEOUT: 'copilot.aiTimeout',
+  AI_INPUT_TOO_LARGE: 'copilot.aiInputTooLarge',
+  AI_SERVICE_ERROR: 'copilot.aiServiceError',
+  AI_SYNC_FAILED: 'copilot.syncFailed',
+  AI_CHAT_FAILED: 'copilot.chatFailed'
 };
 
-async function forwardToAiService(path, payload) {
+const localizeCopilotError = (error, lang, fallbackKey) => {
+  const key = (error && error.code && AI_ERROR_CODE_TO_KEY[error.code]) || fallbackKey;
+  return tBackend(lang, key);
+};
+
+async function forwardToAiService(path, payload, lang = 'es') {
   const baseUrl = getAiServiceUrl();
   if (!baseUrl) {
-    const err = new Error('Servicio de IA temporalmente no disponible');
+    const err = new Error(tBackend(lang, 'copilot.aiUnavailable'));
     err.statusCode = 503;
     err.code = 'AI_SERVICE_UNAVAILABLE';
     throw err;
@@ -49,7 +51,7 @@ async function forwardToAiService(path, payload) {
 
   const secret = getInternalSecret();
   if (!secret) {
-    const err = new Error('Servicio de IA temporalmente no disponible');
+    const err = new Error(tBackend(lang, 'copilot.aiUnavailable'));
     err.statusCode = 503;
     err.code = 'AI_SERVICE_UNAVAILABLE';
     throw err;
@@ -81,25 +83,20 @@ async function forwardToAiService(path, payload) {
     try {
       parsed = text ? JSON.parse(text) : {};
     } catch {
-      parsed = { error: 'Invalid AI service response' };
+      parsed = {};
     }
 
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
         clearTokenCache();
-        const err = new Error('Servicio de IA temporalmente no disponible');
+        const err = new Error(tBackend(lang, 'copilot.aiUnavailable'));
         err.statusCode = 503;
         err.code = 'AI_SERVICE_UNAVAILABLE';
         throw err;
       }
 
       if (response.status === 429) {
-        const err = new Error(
-          sanitizeUpstreamMessage(
-            parsed,
-            'Límite de solicitudes del servicio de IA alcanzado. Intenta de nuevo en un momento.'
-          )
-        );
+        const err = new Error(tBackend(lang, 'copilot.aiRateLimit'));
         err.statusCode = 429;
         err.code = 'AI_RATE_LIMIT_EXCEEDED';
         const retryAfterHeader = response.headers?.get?.('retry-after');
@@ -109,16 +106,20 @@ async function forwardToAiService(path, payload) {
         throw err;
       }
 
+      if (response.status === 413 || response.status === 422) {
+        const err = new Error(tBackend(lang, 'copilot.aiInputTooLarge'));
+        err.statusCode = response.status;
+        err.code = 'AI_INPUT_TOO_LARGE';
+        throw err;
+      }
+
       if (response.status === 503) {
         const rawDetail = String((parsed && (parsed.detail || parsed.error)) || '');
         const isBudget =
           parsed?.code === 'AI_BUDGET_EXCEEDED' ||
           /budget|presupuesto|cost\s*cap|monthly/i.test(rawDetail);
         const err = new Error(
-          sanitizeUpstreamMessage(
-            parsed,
-            'Servicio de IA temporalmente no disponible por límite operativo'
-          )
+          tBackend(lang, isBudget ? 'copilot.aiBudgetExceeded' : 'copilot.aiUnavailable')
         );
         err.statusCode = 503;
         err.code = isBudget ? 'AI_BUDGET_EXCEEDED' : 'AI_SERVICE_UNAVAILABLE';
@@ -126,7 +127,7 @@ async function forwardToAiService(path, payload) {
       }
 
       if (response.status === 504) {
-        const err = new Error('El servicio de IA tardó demasiado en responder');
+        const err = new Error(tBackend(lang, 'copilot.aiTimeout'));
         err.statusCode = 504;
         err.code = 'AI_SERVICE_TIMEOUT';
         throw err;
@@ -134,7 +135,7 @@ async function forwardToAiService(path, payload) {
 
       const status = response.status >= 500 ? 503 : response.status;
       const err = new Error(
-        sanitizeUpstreamMessage(parsed, 'Error al comunicarse con el servicio de IA')
+        tBackend(lang, status === 503 ? 'copilot.aiUnavailable' : 'copilot.aiServiceError')
       );
       err.statusCode = status;
       err.code = status === 503 ? 'AI_SERVICE_UNAVAILABLE' : 'AI_SERVICE_ERROR';
@@ -144,7 +145,7 @@ async function forwardToAiService(path, payload) {
     return parsed;
   } catch (error) {
     if (error.name === 'AbortError') {
-      const err = new Error('El servicio de IA tardó demasiado en responder');
+      const err = new Error(tBackend(lang, 'copilot.aiTimeout'));
       err.statusCode = 504;
       err.code = 'AI_SERVICE_TIMEOUT';
       throw err;
@@ -152,7 +153,7 @@ async function forwardToAiService(path, payload) {
     if (error.statusCode) {
       throw error;
     }
-    const err = new Error('Servicio de IA temporalmente no disponible');
+    const err = new Error(tBackend(lang, 'copilot.aiUnavailable'));
     err.statusCode = 503;
     err.code = 'AI_SERVICE_UNAVAILABLE';
     throw err;
@@ -162,6 +163,7 @@ async function forwardToAiService(path, payload) {
 }
 
 router.get('/profile', copilotProfileLimiter, async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const result = await db.query(
       `SELECT u.business_name,
@@ -192,12 +194,13 @@ router.get('/profile', copilotProfileLimiter, async (req, res) => {
     console.error('Error getting business profile:', error.message);
     return res.status(500).json({
       success: false,
-      error: 'Error al obtener perfil del negocio'
+      error: tBackend(lang, 'copilot.profileGetError')
     });
   }
 });
 
 router.put('/profile', copilotProfileLimiter, async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
     const industry = String(req.body.industry || '').trim().slice(0, 150);
     const description = String(req.body.description || '').trim().slice(0, 4000);
@@ -228,16 +231,21 @@ router.put('/profile', copilotProfileLimiter, async (req, res) => {
     console.error('Error saving business profile:', error.message);
     return res.status(500).json({
       success: false,
-      error: 'Error al guardar perfil del negocio'
+      error: tBackend(lang, 'copilot.profileSaveError')
     });
   }
 });
 
 router.post('/sync-knowledge', copilotSyncLimiter, async (req, res) => {
+  const lang = resolveRequestLang(req);
   try {
-    const syncRes = await forwardToAiService('/v1/index', {
-      user_id: req.user.id
-    });
+    const syncRes = await forwardToAiService(
+      '/v1/index',
+      {
+        user_id: req.user.id
+      },
+      lang
+    );
     return res.json({
       success: true,
       data: syncRes
@@ -249,23 +257,23 @@ router.post('/sync-knowledge', copilotSyncLimiter, async (req, res) => {
     }
     return res.status(status).json({
       success: false,
-      error: error.message || 'No se pudo sincronizar la base vectorial',
+      error: localizeCopilotError(error, lang, 'copilot.syncFailed'),
       code: error.code || 'AI_SYNC_FAILED'
     });
   }
 });
 
 router.post('/chat', copilotChatBurstLimiter, copilotChatDailyLimiter, async (req, res) => {
+  const language = resolveRequestLang(req);
   try {
     const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
     if (!message || message.length > 2000) {
       return res.status(400).json({
         success: false,
-        error: 'El mensaje debe tener entre 1 y 2000 caracteres'
+        error: tBackend(language, 'copilot.chatInvalidMessage')
       });
     }
 
-    const language = req.body.language === 'en' ? 'en' : 'es';
     const history = Array.isArray(req.body.history)
       ? req.body.history
           .filter(
@@ -283,13 +291,20 @@ router.post('/chat', copilotChatBurstLimiter, copilotChatDailyLimiter, async (re
       : [];
 
     // Always inject req.user.id server-side (ignoring any client-supplied user_id)
-    const aiResponse = await forwardToAiService('/v1/chat', {
-      user_id: req.user.id,
-      business_name: req.user.businessName || req.user.business_name || 'ADIA Business',
-      message,
-      language,
-      history
-    });
+    const aiResponse = await forwardToAiService(
+      '/v1/chat',
+      {
+        user_id: req.user.id,
+        business_name:
+          req.user.businessName ||
+          req.user.business_name ||
+          tBackend(language, 'copilot.defaultBusinessName'),
+        message,
+        language,
+        history
+      },
+      language
+    );
 
     return res.json({
       success: true,
@@ -302,7 +317,7 @@ router.post('/chat', copilotChatBurstLimiter, copilotChatDailyLimiter, async (re
     }
     return res.status(status).json({
       success: false,
-      error: error.message || 'No se pudo procesar la consulta en ADIA Copilot',
+      error: localizeCopilotError(error, language, 'copilot.chatFailed'),
       code: error.code || 'AI_CHAT_FAILED'
     });
   }

@@ -8,28 +8,28 @@ const express = require('express');
 const router = express.Router();
 const db = require('../config/database');
 const { logAudit } = require('../middleware/auth');
-
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const { resolveRequestLang, tBackend, isValidDateString } = require('../utils/i18n');
 
 /**
  * GET /api/open-days
  */
 router.get('/', async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const userId = req.user.id;
     const { start_date, end_date } = req.query;
 
-    if (start_date !== undefined && !DATE_REGEX.test(start_date)) {
+    if (start_date !== undefined && !isValidDateString(start_date)) {
       return res.status(400).json({
         success: false,
-        error: 'Formato de start_date inválido (usar YYYY-MM-DD)'
+        error: tBackend(lang, 'openDays.invalidStartDate')
       });
     }
 
-    if (end_date !== undefined && !DATE_REGEX.test(end_date)) {
+    if (end_date !== undefined && !isValidDateString(end_date)) {
       return res.status(400).json({
         success: false,
-        error: 'Formato de end_date inválido (usar YYYY-MM-DD)'
+        error: tBackend(lang, 'openDays.invalidEndDate')
       });
     }
 
@@ -65,14 +65,15 @@ router.get('/', async (req, res, next) => {
  * GET /api/open-days/:date
  */
 router.get('/:date', async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const { date } = req.params;
     const userId = req.user.id;
 
-    if (!DATE_REGEX.test(date)) {
+    if (!isValidDateString(date)) {
       return res.status(400).json({
         success: false,
-        error: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+        error: tBackend(lang, 'openDays.invalidDate')
       });
     }
 
@@ -87,7 +88,7 @@ router.get('/:date', async (req, res, next) => {
         data: {
           date,
           is_open: true,
-          note: 'Sin registro, asumido como abierto'
+          note: tBackend(lang, 'openDays.assumedOpenNote')
         }
       });
     }
@@ -105,22 +106,23 @@ router.get('/:date', async (req, res, next) => {
  * PUT /api/open-days/:date
  */
 router.put('/:date', logAudit('UPDATE_OPEN_DAY'), async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const { date } = req.params;
     const { is_open } = req.body;
     const userId = req.user.id;
 
-    if (!DATE_REGEX.test(date)) {
+    if (!isValidDateString(date)) {
       return res.status(400).json({
         success: false,
-        error: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+        error: tBackend(lang, 'openDays.invalidDate')
       });
     }
 
     if (typeof is_open !== 'boolean') {
       return res.status(400).json({
         success: false,
-        error: 'is_open debe ser true o false'
+        error: tBackend(lang, 'openDays.isOpenBoolean')
       });
     }
 
@@ -135,7 +137,7 @@ router.put('/:date', logAudit('UPDATE_OPEN_DAY'), async (req, res, next) => {
 
     res.json({
       success: true,
-      message: `Día marcado como ${is_open ? 'abierto' : 'cerrado'}`,
+      message: tBackend(lang, is_open ? 'openDays.markedOpen' : 'openDays.markedClosed'),
       data: result.rows[0]
     });
   } catch (error) {
@@ -147,6 +149,7 @@ router.put('/:date', logAudit('UPDATE_OPEN_DAY'), async (req, res, next) => {
  * POST /api/open-days - Batch upsert inside a transaction
  */
 router.post('/', logAudit('CREATE_OPEN_DAYS'), async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   const client = await db.connect();
 
   try {
@@ -156,21 +159,21 @@ router.post('/', logAudit('CREATE_OPEN_DAYS'), async (req, res, next) => {
     if (!Array.isArray(dates) || dates.length === 0) {
       return res.status(400).json({
         success: false,
-        error: 'Se requiere un array de fechas'
+        error: tBackend(lang, 'openDays.datesArrayRequired')
       });
     }
 
     for (const entry of dates) {
-      if (!entry || !DATE_REGEX.test(entry.date)) {
+      if (!entry || !isValidDateString(entry.date)) {
         return res.status(400).json({
           success: false,
-          error: 'Cada elemento debe tener una fecha válida (YYYY-MM-DD)'
+          error: tBackend(lang, 'openDays.itemValidDate')
         });
       }
       if (typeof entry.is_open !== 'boolean') {
         return res.status(400).json({
           success: false,
-          error: 'Cada elemento debe tener is_open booleano (true o false)'
+          error: tBackend(lang, 'openDays.itemBooleanIsOpen')
         });
       }
     }
@@ -194,7 +197,7 @@ router.post('/', logAudit('CREATE_OPEN_DAYS'), async (req, res, next) => {
 
     res.json({
       success: true,
-      message: `${results.length} días actualizados`,
+      message: tBackend(lang, 'openDays.batchUpdated', { count: results.length }),
       data: results
     });
   } catch (error) {
@@ -213,14 +216,15 @@ router.post('/', logAudit('CREATE_OPEN_DAYS'), async (req, res, next) => {
  * DELETE /api/open-days/:date
  */
 router.delete('/:date', logAudit('DELETE_OPEN_DAY'), async (req, res, next) => {
+  const lang = resolveRequestLang(req);
   try {
     const { date } = req.params;
     const userId = req.user.id;
 
-    if (!DATE_REGEX.test(date)) {
+    if (!isValidDateString(date)) {
       return res.status(400).json({
         success: false,
-        error: 'Formato de fecha inválido (usar YYYY-MM-DD)'
+        error: tBackend(lang, 'openDays.invalidDate')
       });
     }
 
@@ -232,13 +236,13 @@ router.delete('/:date', logAudit('DELETE_OPEN_DAY'), async (req, res, next) => {
     if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
-        error: 'Registro no encontrado'
+        error: tBackend(lang, 'openDays.notFound')
       });
     }
 
     res.json({
       success: true,
-      message: 'Registro eliminado'
+      message: tBackend(lang, 'openDays.deleted')
     });
   } catch (error) {
     next(error);
