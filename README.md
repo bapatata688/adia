@@ -9,7 +9,7 @@
 
 **ADIA** is a production-hardened, multi-tenant **Point-of-Sale (POS)**, operating-calendar, sales-analytics, and **Agentic Business Copilot** SaaS platform engineered to operate strictly under **&lt; $1.00/month**.
 
-Built iteratively across **33 preserved 2025 commits** (`v1.0.0`), SDD OLTP hardening (`v2.0.0`), and agentic ML/RAG expansion (`v2.5.0` → `v2.5.1`), ADIA pairs deterministic transactional integrity (**React 18 + Node.js/Express + Neon PostgreSQL 16**) with a tenant-isolated AI microservice (**Python 3.12 + FastAPI + Pydantic v2 + ONNX Runtime + `pgvector` + `google-genai` Interactions API + `FastMCP`**).
+SDD OLTP hardening (`v2.0.0`), and agentic ML/RAG, ADIA pairs deterministic transactional integrity (**React 18 + Node.js/Express + Neon PostgreSQL 16**) with a tenant-isolated AI microservice (**Python 3.12 + FastAPI + Pydantic v2 + ONNX Runtime + `pgvector` + `google-genai` Interactions API + `FastMCP`**).
 
 ---
 
