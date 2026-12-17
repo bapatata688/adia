@@ -1,15 +1,15 @@
-# ADIA v2.5.1 — Adaptive Digital Intelligence for Administration
+# ADIA: Adaptive Digital Intelligence for Administration
 
 [![CI](https://github.com/bapatata688/adia/actions/workflows/ci.yml/badge.svg)](https://github.com/bapatata688/adia/actions/workflows/ci.yml)
 ![Checks](https://img.shields.io/badge/Automated%20Checks-114%2F114%20PASS-10b981)
 ![FinOps](https://img.shields.io/badge/FinOps%20Budget-%3C%20%241.00%2Fmo-0ea5e9)
 ![License](https://img.shields.io/badge/License-MIT-64748b)
 
-> 🌐 **Language / Idioma:** **English** | [Español](./README.es.md)
+>  **Language / Idioma:** **English** | [Español](./README.es.md)
 
 **ADIA** is a production-hardened, multi-tenant **Point-of-Sale (POS)**, operating-calendar, sales-analytics, and **Agentic Business Copilot** SaaS platform engineered to operate strictly under **&lt; $1.00/month**.
 
-SDD OLTP hardening (`v2.0.0`), and agentic ML/RAG, ADIA pairs deterministic transactional integrity (**React 18 + Node.js/Express + Neon PostgreSQL 16**) with a tenant-isolated AI microservice (**Python 3.12 + FastAPI + Pydantic v2 + ONNX Runtime + `pgvector` + `google-genai` Interactions API + `FastMCP`**).
+SDD OLTP and agentic ML/RAG, ADIA pairs deterministic transactional integrity (**React 18 + Node.js/Express + Neon PostgreSQL 16**) with a tenant-isolated AI microservice (**Python 3.12 + FastAPI + Pydantic v2 + ONNX Runtime + `pgvector` + `google-genai` Interactions API + `FastMCP`**).
 
 ---
 
