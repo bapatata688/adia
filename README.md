@@ -15,8 +15,6 @@ SDD OLTP hardening (`v2.0.0`), and agentic ML/RAG, ADIA pairs deterministic tran
 
 ## Architecture & `< $1/month` FinOps Topology
 
-![ADIA v2.5.1 Architecture](./docs/adia-architecture.png)
-
 <details>
 <summary>Mermaid diagram &amp; component hosting overview (click to expand)</summary>
 
