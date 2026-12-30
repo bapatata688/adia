@@ -117,23 +117,35 @@ def create_app(
         content_length = request.headers.get("content-length")
         if content_length is not None:
             try:
-                if int(content_length) > settings.ai_max_body_bytes:
-                    return JSONResponse(
-                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                        content={"detail": "Request payload too large"},
-                    )
+                parsed_len = int(content_length)
             except ValueError:
                 return JSONResponse(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     content={"detail": "Invalid Content-Length header"},
                 )
+            if parsed_len < 0:
+                return JSONResponse(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    content={"detail": "Invalid Content-Length header"},
+                )
+            if parsed_len > settings.ai_max_body_bytes:
+                return JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={"detail": "Request payload too large"},
+                )
 
-        body = await request.body()
-        if len(body) > settings.ai_max_body_bytes:
-            return JSONResponse(
-                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                content={"detail": "Request payload too large"},
-            )
+        chunks: list[bytes] = []
+        total_bytes = 0
+        async for chunk in request.stream():
+            total_bytes += len(chunk)
+            if total_bytes > settings.ai_max_body_bytes:
+                return JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={"detail": "Request payload too large"},
+                )
+            chunks.append(chunk)
+
+        request._body = b"".join(chunks)
         return await call_next(request)
 
     @app.middleware("http")

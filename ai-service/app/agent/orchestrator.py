@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 from datetime import datetime, timedelta
@@ -28,20 +29,46 @@ def _days_ago_sv(timezone_name: str, days: int) -> str:
     )
 
 
+def _extract_grounded_numbers(obj: Any, out: set[float]) -> None:
+    if isinstance(obj, bool) or obj is None:
+        return
+    if isinstance(obj, (int, float)):
+        if math.isfinite(obj):
+            out.add(float(obj))
+        return
+    if isinstance(obj, dict):
+        for v in obj.values():
+            _extract_grounded_numbers(v, out)
+        return
+    if isinstance(obj, (list, tuple)):
+        for item in obj:
+            _extract_grounded_numbers(item, out)
+        return
+    if isinstance(obj, str):
+        for m in re.finditer(
+            r"(?<![\d.\-])(\d+(?:,\d{3})*(?:\.\d+)?)(?!\.\d)(?![\d-])", obj
+        ):
+            try:
+                out.add(float(m.group(1).replace(",", "")))
+            except ValueError:
+                pass
+
+
 def verify_numeric_grounding(answer: str, tool_outputs: list[dict[str, Any]]) -> bool:
     """
     Verify that every explicit currency amount ($X.XX or US$X.XX) mentioned in the agent answer
-    is backed by at least one tool output or cited figure.
+    is backed by at least one numeric value observed in tool outputs.
     """
     amounts = re.findall(r"(?:US)?\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)", answer or "")
     if not amounts:
         return True
-    haystack = json.dumps(tool_outputs, ensure_ascii=False)
+    grounded_numbers: set[float] = set()
+    _extract_grounded_numbers(tool_outputs, grounded_numbers)
+    if not grounded_numbers:
+        return False
     for raw in amounts:
-        normalized = raw.replace(",", "")
-        val = float(normalized)
-        candidates = {normalized, f"{val:.2f}", f"{val:.1f}", str(int(val)) if val.is_integer() else normalized}
-        if not any(cand in haystack for cand in candidates):
+        val = float(raw.replace(",", ""))
+        if not any(abs(val - g) < 1e-6 for g in grounded_numbers):
             return False
     return True
 
@@ -506,6 +533,44 @@ class MockLLMProvider:
                     f"Simulation ({qty}x {small_prods[0]['name']}): {out['promo_bundles_applied']} 3x$1.00 bundle(s), "
                     f"subtotal ${out['subtotal']:.2f} + delivery ${out['delivery_cost']:.2f} = ${out['total']:.2f}."
                 )
+            elif catalog:
+                qty_match = re.search(r"\b(\d+)\b", msg)
+                qty = max(1, min(int(qty_match.group(1)), 50)) if qty_match else 3
+                sim_items = [{"product_id": catalog[0]["id"], "quantity": qty}]
+                fee = 1.50 if "1.50" in msg else (2.00 if "2.00" in msg else 0.0)
+                out, tr = self._execute_tool(
+                    "simulate_order_pricing",
+                    {"items": sim_items, "delivery_cost": fee},
+                    request.user_id,
+                    toolbox,
+                    None,
+                )
+                traces.append(tr)
+                raw_outputs.append(out)
+                cited.append(
+                    CitedMetric(
+                        label="Simulated Total" if is_en else "Total Simulado",
+                        value=f"${out['total']:.2f}",
+                        source_tool="simulate_order_pricing",
+                    )
+                )
+                parts_es.append(
+                    f"No tienes productos pequeños elegibles para combo en tu catálogo; "
+                    f"simulación a precio regular ({qty}x {catalog[0]['name']}): "
+                    f"subtotal ${out['subtotal']:.2f} + envío ${out['delivery_cost']:.2f} = ${out['total']:.2f}."
+                )
+                parts_en.append(
+                    f"You have no small bundle-eligible products in your catalog; "
+                    f"regular-price simulation ({qty}x {catalog[0]['name']}): "
+                    f"subtotal ${out['subtotal']:.2f} + delivery ${out['delivery_cost']:.2f} = ${out['total']:.2f}."
+                )
+            else:
+                parts_es.append(
+                    "No tienes productos registrados en tu catálogo todavía; agrega productos para simular precios."
+                )
+                parts_en.append(
+                    "You have no products registered in your catalog yet; add products first to simulate order pricing."
+                )
 
         if request.language == "en":
             answer = " ".join(parts_en)
@@ -873,21 +938,20 @@ class CopilotOrchestrator:
         self.timezone_name = timezone_name
 
     def evaluate_guard(self, request: ChatRequest) -> tuple[GuardVerdict, list[float] | None]:
-        """Run zero-cost local Prompt Guard (Layer 1+2) across message and history."""
+        """Run zero-cost local Prompt Guard (Layer 1+2) across message and all history turns."""
         verdict, cached_embedding = self.guard.evaluate(request.message)
 
         if verdict.label != "INJECTION" and request.history:
-            for h in request.history:
-                if h.role == "user":
-                    hist_verdict, _ = self.guard.evaluate(h.content)
-                    if hist_verdict.label == "INJECTION":
-                        verdict = GuardVerdict(
-                            label="INJECTION",
-                            score=hist_verdict.score,
-                            layer=hist_verdict.layer,
-                            reason=f"history_smuggling:{hist_verdict.reason}",
-                        )
-                        break
+            for h in request.history[-10:]:
+                hist_verdict, _ = self.guard.evaluate(h.content)
+                if hist_verdict.label == "INJECTION":
+                    verdict = GuardVerdict(
+                        label="INJECTION",
+                        score=hist_verdict.score,
+                        layer=hist_verdict.layer,
+                        reason=f"history_smuggling:{hist_verdict.reason}",
+                    )
+                    break
         return verdict, cached_embedding
 
     def build_guard_blocked_response(

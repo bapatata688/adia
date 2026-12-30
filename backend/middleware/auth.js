@@ -389,7 +389,7 @@ const validateOwnership = (tableName, paramName = 'id') => {
 
       const rawId = req.params[paramName];
       const resourceId = Number(rawId);
-      if (!Number.isInteger(resourceId) || resourceId <= 0) {
+      if (!Number.isInteger(resourceId) || resourceId <= 0 || resourceId > 2147483647) {
         return res.status(400).json({
           error: tBackend(lang, 'auth.invalidResourceId'),
           code: 'INVALID_ID'

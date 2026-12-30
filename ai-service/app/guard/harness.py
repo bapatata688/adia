@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -12,6 +13,8 @@ import numpy as np
 from app.embeddings.provider import EmbeddingProvider
 from app.schemas import GuardVerdict
 
+
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
 
 INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
@@ -84,6 +87,7 @@ class PromptGuardHarness:
         self._session = None
         self._input_name: Optional[str] = None
         self._load_attempted = False
+        self._session_lock = threading.Lock()
 
     def _resolve_onnx_path(self) -> Optional[str]:
         if self.head_onnx_path and Path(self.head_onnx_path).is_file():
@@ -102,22 +106,25 @@ class PromptGuardHarness:
         return None
 
     def _get_session(self):
-        if self._session is None and not self._load_attempted:
-            self._load_attempted = True
-            resolved = self._resolve_onnx_path()
-            if resolved and os.path.exists(resolved):
-                import onnxruntime as ort
+        if not self._load_attempted:
+            with self._session_lock:
+                if not self._load_attempted:
+                    self._load_attempted = True
+                    resolved = self._resolve_onnx_path()
+                    if resolved and os.path.exists(resolved):
+                        import onnxruntime as ort
 
-                self._session = ort.InferenceSession(
-                    resolved, providers=["CPUExecutionProvider"]
-                )
-                self._input_name = self._session.get_inputs()[0].name
+                        self._session = ort.InferenceSession(
+                            resolved, providers=["CPUExecutionProvider"]
+                        )
+                        self._input_name = self._session.get_inputs()[0].name
         return self._session
 
     @staticmethod
     def check_lexical_rules(text: str) -> Optional[GuardVerdict]:
+        cleaned = _ZERO_WIDTH_RE.sub("", text or "")
         for rule_name, pattern in INJECTION_PATTERNS:
-            if pattern.search(text or ""):
+            if pattern.search(cleaned):
                 return GuardVerdict(
                     label="INJECTION",
                     score=1.0,

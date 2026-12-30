@@ -72,6 +72,7 @@ def calculate_order_items_pricing(
     grand_total = round(subtotal + delivery, 2)
     return {
         "items": lines,
+        "promo_rule": "3x$1.00",
         "promo_bundles_applied": bundles,
         "subtotal": subtotal,
         "delivery_cost": delivery,

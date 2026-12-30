@@ -33,6 +33,9 @@ const hashToken = (rawToken) =>
 const normalizeEmail = (email) =>
   typeof email === 'string' ? email.trim().toLowerCase() : '';
 
+const asBodyObject = (body) =>
+  body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+
 /**
  * POST /api/auth/register
  */
@@ -41,12 +44,18 @@ router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
   const client = await db.connect();
 
   try {
-    const { email, password, businessName, rememberMe } = req.body;
+    const { email, password, businessName, rememberMe } = asBodyObject(req.body);
     const normalizedEmail = normalizeEmail(email);
 
     if (!normalizedEmail || !password || !businessName) {
       return res.status(400).json({
         error: tBackend(lang, 'auth.registerRequiredFields')
+      });
+    }
+
+    if (normalizedEmail.length > 255) {
+      return res.status(400).json({
+        error: tBackend(lang, 'auth.emailMaxLength')
       });
     }
 
@@ -62,9 +71,21 @@ router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
       });
     }
 
+    if (password.length > 128) {
+      return res.status(400).json({
+        error: tBackend(lang, 'auth.passwordMaxLength')
+      });
+    }
+
     if (typeof businessName !== 'string' || businessName.trim().length < 2) {
       return res.status(400).json({
         error: tBackend(lang, 'auth.businessNameMinLength')
+      });
+    }
+
+    if (businessName.trim().length > 255) {
+      return res.status(400).json({
+        error: tBackend(lang, 'auth.businessNameMaxLength')
       });
     }
 
@@ -139,6 +160,11 @@ router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
     } catch (_) {
       // Ignore rollback failure
     }
+    if (error.code === '23505') {
+      return res.status(409).json({
+        error: tBackend(lang, 'auth.emailAlreadyRegistered')
+      });
+    }
     console.error('Error in register:', error.message);
     res.status(500).json({
       error: tBackend(lang, 'auth.registerError')
@@ -154,10 +180,10 @@ router.post('/register', authIpLimiter, rateLimitLogin(), async (req, res) => {
 router.post('/login', authIpLimiter, rateLimitLogin(), async (req, res) => {
   const lang = resolveRequestLang(req);
   try {
-    const { email, password, rememberMe } = req.body;
+    const { email, password, rememberMe } = asBodyObject(req.body);
     const normalizedEmail = normalizeEmail(email);
 
-    if (!normalizedEmail || !password) {
+    if (!normalizedEmail || typeof password !== 'string' || !password) {
       return res.status(400).json({
         error: tBackend(lang, 'auth.loginRequiredFields')
       });
@@ -271,9 +297,9 @@ router.post('/logout', requireAuth, logAudit('LOGOUT'), async (req, res) => {
 router.post('/refresh', authSensitiveIpLimiter, async (req, res) => {
   const lang = resolveRequestLang(req);
   try {
-    const { refreshToken } = req.body;
+    const { refreshToken } = asBodyObject(req.body);
 
-    if (!refreshToken) {
+    if (typeof refreshToken !== 'string' || !refreshToken.trim()) {
       return res.status(400).json({
         error: tBackend(lang, 'auth.refreshTokenRequired')
       });
@@ -320,9 +346,9 @@ router.post('/refresh', authSensitiveIpLimiter, async (req, res) => {
 router.post('/login-with-remember', authIpLimiter, rateLimitLogin(), async (req, res) => {
   const lang = resolveRequestLang(req);
   try {
-    const { rememberToken } = req.body;
+    const { rememberToken } = asBodyObject(req.body);
 
-    if (!rememberToken) {
+    if (typeof rememberToken !== 'string' || !rememberToken.trim()) {
       return res.status(400).json({
         error: tBackend(lang, 'auth.rememberTokenRequired')
       });
@@ -448,7 +474,7 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
   const lang = resolveRequestLang(req);
   try {
     const userId = req.user.id;
-    const { businessName, currentPassword, newPassword } = req.body;
+    const { businessName, currentPassword, newPassword } = asBodyObject(req.body);
 
     if (businessName === undefined && newPassword === undefined) {
       return res.status(400).json({
@@ -466,12 +492,17 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
           error: tBackend(lang, 'auth.businessNameMinLength')
         });
       }
+      if (businessName.trim().length > 255) {
+        return res.status(400).json({
+          error: tBackend(lang, 'auth.businessNameMaxLength')
+        });
+      }
       updates.push(`business_name = $${paramCounter++}`);
       values.push(businessName.trim());
     }
 
     if (newPassword) {
-      if (!currentPassword) {
+      if (typeof currentPassword !== 'string' || !currentPassword) {
         return res.status(400).json({
           error: tBackend(lang, 'auth.currentPasswordRequired')
         });
@@ -480,6 +511,12 @@ router.put('/update-profile', requireAuth, logAudit('UPDATE_PROFILE'), async (re
       if (typeof newPassword !== 'string' || newPassword.length < 8) {
         return res.status(400).json({
           error: tBackend(lang, 'auth.newPasswordMinLength')
+        });
+      }
+
+      if (newPassword.length > 128) {
+        return res.status(400).json({
+          error: tBackend(lang, 'auth.passwordMaxLength')
         });
       }
 
@@ -605,9 +642,9 @@ router.post('/reset-password', authSensitiveIpLimiter, async (req, res) => {
   const client = await db.connect();
 
   try {
-    const { token, newPassword } = req.body;
+    const { token, newPassword } = asBodyObject(req.body);
 
-    if (!token || !newPassword) {
+    if (typeof token !== 'string' || !token.trim() || !newPassword) {
       return res.status(400).json({
         error: tBackend(lang, 'auth.resetPasswordRequired')
       });
@@ -616,6 +653,12 @@ router.post('/reset-password', authSensitiveIpLimiter, async (req, res) => {
     if (typeof newPassword !== 'string' || newPassword.length < 8) {
       return res.status(400).json({
         error: tBackend(lang, 'auth.passwordMinLength')
+      });
+    }
+
+    if (newPassword.length > 128) {
+      return res.status(400).json({
+        error: tBackend(lang, 'auth.passwordMaxLength')
       });
     }
 

@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { openDaysAPI } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
+  formatBusinessMonthYear,
+  getBusinessYearMonth,
   getLocalDateString,
   getMonthDateRange,
   normalizeDateString
@@ -21,7 +23,7 @@ import {
 
 function OpenDays({ onNavigate }) {
   const { t, lang } = useLanguage();
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const [currentPeriod, setCurrentPeriod] = useState(() => getBusinessYearMonth());
   const [openDays, setOpenDays] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -31,8 +33,7 @@ function OpenDays({ onNavigate }) {
       setLoading(true);
       setError(null);
 
-      const year = currentDate.getFullYear();
-      const month = currentDate.getMonth();
+      const { year, month } = currentPeriod;
       const { startDate, endDate } = getMonthDateRange(year, month);
 
       const response = await openDaysAPI.getAll(startDate, endDate);
@@ -46,7 +47,7 @@ function OpenDays({ onNavigate }) {
     } finally {
       setLoading(false);
     }
-  }, [currentDate]);
+  }, [currentPeriod]);
 
   useEffect(() => {
     loadOpenDays();
@@ -71,24 +72,26 @@ function OpenDays({ onNavigate }) {
   };
 
   const goToPreviousMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1));
+    setCurrentPeriod(({ year, month }) =>
+      month === 0 ? { year: year - 1, month: 11 } : { year, month: month - 1 }
+    );
   };
 
   const goToNextMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1));
+    setCurrentPeriod(({ year, month }) =>
+      month === 11 ? { year: year + 1, month: 0 } : { year, month: month + 1 }
+    );
   };
 
   const goToToday = () => {
-    setCurrentDate(new Date());
+    setCurrentPeriod(getBusinessYearMonth());
   };
 
   const generateCalendarDays = () => {
-    const year = currentDate.getFullYear();
-    const month = currentDate.getMonth();
+    const { year, month } = currentPeriod;
     const monthStr = String(month + 1).padStart(2, '0');
 
-    const firstDay = new Date(year, month, 1);
-    const startingDayOfWeek = firstDay.getDay();
+    const startingDayOfWeek = new Date(Date.UTC(year, month, 1, 12, 0, 0)).getUTCDay();
     const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     const todayStr = getLocalDateString();
 
@@ -111,10 +114,7 @@ function OpenDays({ onNavigate }) {
   };
 
   const calendarDays = generateCalendarDays();
-  const monthName = currentDate.toLocaleDateString(lang === 'en' ? 'en-US' : 'es-SV', {
-    month: 'long',
-    year: 'numeric'
-  });
+  const monthName = formatBusinessMonthYear(currentPeriod.year, currentPeriod.month, lang);
 
   const stats = {
     open: openDays.filter((d) => d.is_open).length,
@@ -260,7 +260,7 @@ function OpenDays({ onNavigate }) {
                 className={`aspect-square rounded-lg md:rounded-xl transition-all duration-300 transform hover:scale-105 relative flex flex-col items-center justify-center shadow-md hover:shadow-lg ${colorClasses} ${todayRing}`}
               >
                 {isToday && (
-                  <span className="absolute top-1 left-1 text-[9px] font-semibold bg-white/25 px-1 rounded">
+                  <span className="hidden sm:inline absolute top-1 left-1 text-[9px] font-semibold bg-white/25 px-1 rounded">
                     {t('openDays.today')}
                   </span>
                 )}

@@ -62,7 +62,9 @@ const corsOptions = {
       return callback(null, true);
     }
 
-    return callback(new Error(`Origen no permitido por CORS: ${origin}`));
+    const corsErr = new Error(`Origen no permitido por CORS: ${origin}`);
+    corsErr.code = 'CORS_NOT_ALLOWED';
+    return callback(corsErr);
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
@@ -156,16 +158,17 @@ app.use((req, res) => {
 // Global error handler
 app.use((err, req, res, next) => {
   const lang = resolveRequestLang(req);
+  const runtimeEnv = process.env.NODE_ENV || NODE_ENV;
 
-  if (NODE_ENV !== 'test') {
+  if (runtimeEnv !== 'test') {
     console.error('Global error:', err.message);
   }
 
-  if (err.message && err.message.includes('CORS')) {
+  if (err.code === 'CORS_NOT_ALLOWED' || (err.message && err.message.includes('CORS'))) {
     return res.status(403).json({
       success: false,
       error: tBackend(lang, 'server.corsNotAllowed'),
-      message: NODE_ENV === 'development' ? err.message : tBackend(lang, 'server.accessDenied')
+      message: runtimeEnv === 'development' ? err.message : tBackend(lang, 'server.accessDenied')
     });
   }
 
@@ -211,13 +214,13 @@ app.use((err, req, res, next) => {
   const fallbackError = tBackend(lang, 'server.internalError');
   const errorResponse = {
     success: false,
-    error: statusCode >= 500 && NODE_ENV === 'production'
+    error: statusCode >= 500 && runtimeEnv === 'production'
       ? fallbackError
       : (err.message || fallbackError),
     timestamp: new Date().toISOString()
   };
 
-  if (NODE_ENV === 'development') {
+  if (runtimeEnv === 'development') {
     errorResponse.stack = err.stack;
   }
 

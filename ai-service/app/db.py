@@ -268,12 +268,13 @@ class PostgresTenantRepository:
                 JOIN orders o ON o.id = oi.order_id
                 JOIN products p ON p.id = oi.product_id
                 WHERE o.user_id = %s
+                  AND p.user_id = %s
                   AND o.business_day BETWEEN %s::date AND %s::date
                 GROUP BY p.id, p.name
                 ORDER BY total_revenue DESC, total_quantity DESC
                 LIMIT %s
                 """,
-                (user_id, start_date, end_date, limit),
+                (user_id, user_id, start_date, end_date, limit),
             ).fetchall()
             return [dict(r) for r in rows]
 

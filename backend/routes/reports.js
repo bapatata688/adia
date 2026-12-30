@@ -28,9 +28,14 @@ const escapeCsvCell = (val) => {
     return '';
   }
 
-  let str = val instanceof Date ? val.toISOString().split('T')[0] : String(val);
+  let str;
+  if (val instanceof Date) {
+    str = Number.isNaN(val.getTime()) ? '' : val.toISOString().split('T')[0];
+  } else {
+    str = String(val);
+  }
 
-  if (/^[=+\-@\t\r]/.test(str)) {
+  if (/^[\t\r ]*[=+\-@]|^[\t\r]/.test(str)) {
     str = `'${str}`;
   }
 

@@ -1,7 +1,8 @@
 """Strict Pydantic v2 schemas for API requests, tools, guardrails, and grounded outputs."""
 
+from datetime import date
 from typing import Any, Literal
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ChatMessage(BaseModel):
@@ -69,9 +70,25 @@ class GuardCheckResponse(BaseModel):
     latency_ms: int
 
 
+def _validate_iso_date(value: str) -> str:
+    date.fromisoformat(value)
+    return value
+
+
 class SalesSummaryArgs(BaseModel):
     start_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     end_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @field_validator("start_date", "end_date")
+    @classmethod
+    def check_valid_calendar_date(cls, v: str) -> str:
+        return _validate_iso_date(v)
+
+    @model_validator(mode="after")
+    def check_date_order(self) -> "SalesSummaryArgs":
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must be on or after start_date")
+        return self
 
 
 class TopProductsArgs(BaseModel):
@@ -79,9 +96,28 @@ class TopProductsArgs(BaseModel):
     end_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     limit: int = Field(default=5, ge=1, le=20)
 
+    @field_validator("start_date", "end_date")
+    @classmethod
+    def check_valid_calendar_date(cls, v: str) -> str:
+        return _validate_iso_date(v)
+
+    @model_validator(mode="after")
+    def check_date_order(self) -> "TopProductsArgs":
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must be on or after start_date")
+        return self
+
 
 class OpenDaysArgs(BaseModel):
     month: str = Field(pattern=r"^\d{4}-\d{2}$")
+
+    @field_validator("month")
+    @classmethod
+    def check_valid_month(cls, v: str) -> str:
+        month_num = int(v.split("-")[1])
+        if month_num < 1 or month_num > 12:
+            raise ValueError("month must be between 01 and 12")
+        return v
 
 
 class SimulationItemArg(BaseModel):

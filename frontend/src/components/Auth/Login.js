@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
   Mail,
   Lock,
@@ -36,6 +36,10 @@ const Login = ({ onLoginSuccess }) => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [validationErrors, setValidationErrors] = useState({});
+  const submittingRef = useRef(false);
+
+  const extractAuthError = (err, fallback) =>
+    err.response?.data?.error || err.response?.data?.message || err.message || fallback;
 
   const validateField = (field, value, updatedForm) => {
     const errors = { ...validationErrors };
@@ -112,6 +116,8 @@ const Login = ({ onLoginSuccess }) => {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setError('');
     setSuccess('');
     setLoading(true);
@@ -123,15 +129,17 @@ const Login = ({ onLoginSuccess }) => {
         onLoginSuccess(response.user);
       }, 300);
     } catch (err) {
-      setError(err.response?.data?.error || err.message || t('auth.loginError'));
+      setError(extractAuthError(err, t('auth.loginError')));
       triggerShake();
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleRegister = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError('');
     setSuccess('');
 
@@ -145,6 +153,7 @@ const Login = ({ onLoginSuccess }) => {
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
 
     try {
@@ -159,15 +168,18 @@ const Login = ({ onLoginSuccess }) => {
         onLoginSuccess(response.user);
       }, 300);
     } catch (err) {
-      setError(err.response?.data?.error || err.message || t('auth.registerError'));
+      setError(extractAuthError(err, t('auth.registerError')));
       triggerShake();
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleForgotPassword = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setError('');
     setSuccess('');
     setLoading(true);
@@ -176,14 +188,16 @@ const Login = ({ onLoginSuccess }) => {
       await forgotPassword(resetData.email);
       setSuccess(t('auth.forgotSuccess'));
     } catch (err) {
-      setError(err.response?.data?.error || err.message || t('auth.forgotError'));
+      setError(extractAuthError(err, t('auth.forgotError')));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleResetPassword = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError('');
     setSuccess('');
 
@@ -197,6 +211,7 @@ const Login = ({ onLoginSuccess }) => {
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
 
     try {
@@ -207,8 +222,9 @@ const Login = ({ onLoginSuccess }) => {
         setResetData({ email: '', token: '', newPassword: '', confirmPassword: '' });
       }, 1500);
     } catch (err) {
-      setError(err.response?.data?.error || err.message || t('auth.resetError'));
+      setError(extractAuthError(err, t('auth.resetError')));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

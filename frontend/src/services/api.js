@@ -22,7 +22,7 @@ const getActiveLang = () => {
 
 const getApiMessages = () => (getActiveLang() === 'en' ? en.api : es.api);
 
-const normalizeApiError = (error) => {
+export const normalizeApiError = (error) => {
   const messages = getApiMessages();
   const errorMessage =
     error?.response?.data?.error ||
@@ -103,7 +103,11 @@ api.interceptors.response.use(
 
       if (!refreshToken) {
         notifyUnauthorized();
-        const err = new Error(error.response?.data?.error || getApiMessages().sessionExpired);
+        const err = new Error(
+          error.response?.data?.error ||
+            error.response?.data?.message ||
+            getApiMessages().sessionExpired
+        );
         err.response = error.response;
         err.status = error.response?.status;
         return Promise.reject(err);

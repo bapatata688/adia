@@ -102,6 +102,9 @@ router.get('/:date', async (req, res, next) => {
   }
 });
 
+const asBodyObject = (body) =>
+  body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+
 /**
  * PUT /api/open-days/:date
  */
@@ -109,7 +112,7 @@ router.put('/:date', logAudit('UPDATE_OPEN_DAY'), async (req, res, next) => {
   const lang = resolveRequestLang(req);
   try {
     const { date } = req.params;
-    const { is_open } = req.body;
+    const { is_open } = asBodyObject(req.body);
     const userId = req.user.id;
 
     if (!isValidDateString(date)) {
@@ -153,13 +156,20 @@ router.post('/', logAudit('CREATE_OPEN_DAYS'), async (req, res, next) => {
   const client = await db.connect();
 
   try {
-    const { dates } = req.body;
+    const { dates } = asBodyObject(req.body);
     const userId = req.user.id;
 
     if (!Array.isArray(dates) || dates.length === 0) {
       return res.status(400).json({
         success: false,
         error: tBackend(lang, 'openDays.datesArrayRequired')
+      });
+    }
+
+    if (dates.length > 366) {
+      return res.status(400).json({
+        success: false,
+        error: tBackend(lang, 'openDays.datesBatchLimit')
       });
     }
 

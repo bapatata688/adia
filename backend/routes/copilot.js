@@ -199,14 +199,18 @@ router.get('/profile', copilotProfileLimiter, async (req, res) => {
   }
 });
 
+const asBodyObject = (body) =>
+  body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+
 router.put('/profile', copilotProfileLimiter, async (req, res) => {
   const lang = resolveRequestLang(req);
   try {
-    const industry = String(req.body.industry || '').trim().slice(0, 150);
-    const description = String(req.body.description || '').trim().slice(0, 4000);
-    const operatingHours = String(req.body.operating_hours || '').trim().slice(0, 255);
-    const policies = String(req.body.policies || '').trim().slice(0, 4000);
-    const notes = String(req.body.notes || '').trim().slice(0, 4000);
+    const body = asBodyObject(req.body);
+    const industry = String(body.industry || '').trim().slice(0, 150);
+    const description = String(body.description || '').trim().slice(0, 4000);
+    const operatingHours = String(body.operating_hours || '').trim().slice(0, 255);
+    const policies = String(body.policies || '').trim().slice(0, 4000);
+    const notes = String(body.notes || '').trim().slice(0, 4000);
 
     const result = await db.query(
       `INSERT INTO business_profiles (user_id, industry, description, operating_hours, policies, notes)
@@ -266,7 +270,8 @@ router.post('/sync-knowledge', copilotSyncLimiter, async (req, res) => {
 router.post('/chat', copilotChatBurstLimiter, copilotChatDailyLimiter, async (req, res) => {
   const language = resolveRequestLang(req);
   try {
-    const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+    const body = asBodyObject(req.body);
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
     if (!message || message.length > 2000) {
       return res.status(400).json({
         success: false,
@@ -274,8 +279,8 @@ router.post('/chat', copilotChatBurstLimiter, copilotChatDailyLimiter, async (re
       });
     }
 
-    const history = Array.isArray(req.body.history)
-      ? req.body.history
+    const history = Array.isArray(body.history)
+      ? body.history
           .filter(
             (m) =>
               m &&

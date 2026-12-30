@@ -4,7 +4,13 @@
  * ============================================
  */
 
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+
+// Return PostgreSQL DATE (OID 1082) as raw 'YYYY-MM-DD' strings to prevent
+// local-timezone JS Date midnight shifts across non-UTC server environments.
+if (types && typeof types.setTypeParser === 'function') {
+  types.setTypeParser(1082, (val) => val);
+}
 
 /**
  * Resolves PostgreSQL SSL configuration based on DB_SSL env var,

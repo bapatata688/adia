@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { reportsAPI } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
+  formatBusinessMonthYear,
   formatDayNumber,
+  getBusinessYearMonth,
   getMonthDateRange,
   normalizeDateString
 } from '../utils/dateUtils';
@@ -41,15 +43,14 @@ function MonthlyCharts({ onNavigate }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
-  const [selectedMonth, setSelectedMonth] = useState(new Date());
+  const [selectedPeriod, setSelectedPeriod] = useState(() => getBusinessYearMonth());
 
   const loadMonthlyData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
 
-      const year = selectedMonth.getFullYear();
-      const month = selectedMonth.getMonth();
+      const { year, month } = selectedPeriod;
       const { startDate, endDate } = getMonthDateRange(year, month);
 
       const response = await reportsAPI.getSummary(startDate, endDate);
@@ -59,18 +60,22 @@ function MonthlyCharts({ onNavigate }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedMonth]);
+  }, [selectedPeriod]);
 
   useEffect(() => {
     loadMonthlyData();
   }, [loadMonthlyData]);
 
   const goToPreviousMonth = () => {
-    setSelectedMonth(new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() - 1, 1));
+    setSelectedPeriod(({ year, month }) =>
+      month === 0 ? { year: year - 1, month: 11 } : { year, month: month - 1 }
+    );
   };
 
   const goToNextMonth = () => {
-    setSelectedMonth(new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 1));
+    setSelectedPeriod(({ year, month }) =>
+      month === 11 ? { year: year + 1, month: 0 } : { year, month: month + 1 }
+    );
   };
 
   const prepareChartData = () => {
@@ -131,7 +136,7 @@ function MonthlyCharts({ onNavigate }) {
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const ym = `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, '0')}`;
+    const ym = `${selectedPeriod.year}-${String(selectedPeriod.month + 1).padStart(2, '0')}`;
     const slug = t(`monthlyCharts.csvSlugs.${chartType}`);
     link.href = url;
     link.setAttribute('download', `adia_${slug}_${ym}.csv`);
@@ -143,10 +148,7 @@ function MonthlyCharts({ onNavigate }) {
 
   const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
 
-  const monthName = selectedMonth.toLocaleDateString(lang === 'en' ? 'en-US' : 'es-SV', {
-    month: 'long',
-    year: 'numeric'
-  });
+  const monthName = formatBusinessMonthYear(selectedPeriod.year, selectedPeriod.month, lang);
 
   if (loading) {
     return (

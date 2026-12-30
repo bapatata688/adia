@@ -78,7 +78,8 @@ function OrdersList({ onNavigate, selectedDate }) {
   const totalSales = orders.reduce((sum, order) => sum + Number.parseFloat(order.total || 0), 0);
 
   return (
-    <div className="space-y-4 md:space-y-6 animate-fadeIn px-2 md:px-0">
+    <>
+    <div className="space-y-4 md:space-y-6 animate-fadeIn px-2 md:px-0 pb-24">
       <div className="bg-white rounded-xl shadow-sm border border-blue-50 p-4 md:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex-1">
@@ -340,15 +341,16 @@ function OrdersList({ onNavigate, selectedDate }) {
           })}
         </div>
       )}
+    </div>
 
       <button
         onClick={() => onNavigate('newOrder')}
         aria-label={t('ordersList.createOrder')}
-        className="fixed bottom-6 right-6 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white rounded-full w-14 h-14 md:w-16 md:h-16 shadow-lg flex items-center justify-center transition-all duration-300 transform hover:scale-110 z-50"
+        className="fixed bottom-6 right-6 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white rounded-full w-14 h-14 md:w-16 md:h-16 shadow-lg flex items-center justify-center transition-all duration-300 transform hover:scale-110 z-30"
       >
         <Plus className="w-6 h-6 md:w-7 md:h-7" />
       </button>
-    </div>
+    </>
   );
 }
 

@@ -38,6 +38,28 @@ export const normalizeDateString = (value) => {
 };
 
 /**
+ * Returns { year, month } (0-indexed month) in America/El_Salvador (UTC-6) timezone.
+ */
+export const getBusinessYearMonth = (date = new Date()) => {
+  const localStr = getLocalDateString(date);
+  const [y, m] = localStr.split('-').map(Number);
+  return { year: y, month: m - 1 };
+};
+
+/**
+ * Formats a { year, month } (0-indexed month) header label in America/El_Salvador (UTC-6).
+ */
+export const formatBusinessMonthYear = (year, month, lang = 'es') => {
+  const locale = lang === 'en' ? 'en-US' : 'es-SV';
+  const utcMidday = new Date(Date.UTC(year, month, 1, 12, 0, 0));
+  return utcMidday.toLocaleDateString(locale, {
+    timeZone: BUSINESS_TIMEZONE,
+    month: 'long',
+    year: 'numeric'
+  });
+};
+
+/**
  * Computes { startDate, endDate } in YYYY-MM-DD for a given year & 0-indexed month
  * without local-timezone ISO shift bugs.
  */

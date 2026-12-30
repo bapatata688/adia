@@ -35,6 +35,8 @@ function Copilot({ onNavigate }) {
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
   const [profileError, setProfileError] = useState('');
+  const sendingRef = useRef(false);
+  const syncingRef = useRef(false);
 
   const formatCopilotError = (err) => {
     const status = err?.status || err?.response?.status;
@@ -110,19 +112,33 @@ function Copilot({ onNavigate }) {
   }, []);
 
   const sendPrompt = async (promptText) => {
-    const trimmed = (promptText ?? input).trim();
-    if (!trimmed || sending) return;
+    const trimmed = (promptText ?? input).trim().slice(0, 2000);
+    if (!trimmed || sendingRef.current) return;
 
+    sendingRef.current = true;
     const userMsg = {
       id: `u-${Date.now()}`,
       role: 'user',
       content: trimmed
     };
 
-    const history = messages
+    const rawHistory = messages
       .filter((m) => m.id !== 'welcome')
-      .slice(-8)
-      .map((m) => ({ role: m.role, content: m.content }));
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: String(m.content || '').slice(0, 2000) }));
+
+    // Keep combined payload (message + history) within ai-service 6000-char ceiling
+    const history = [];
+    let charBudget = 6000 - trimmed.length;
+    for (let i = rawHistory.length - 1; i >= 0; i--) {
+      const turn = rawHistory[i];
+      if (turn.content.length <= charBudget) {
+        history.unshift(turn);
+        charBudget -= turn.content.length;
+      } else {
+        break;
+      }
+    }
 
     setMessages((prev) => [...prev, userMsg]);
     if (promptText === undefined) setInput('');
@@ -155,24 +171,44 @@ function Copilot({ onNavigate }) {
     } catch (err) {
       setChatError(formatCopilotError(err));
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
 
   const handleSaveAndSync = async (e) => {
     e.preventDefault();
+    if (syncingRef.current) return;
+
+    const trimmedProfile = {
+      industry: (profile.industry || '').trim(),
+      description: (profile.description || '').trim(),
+      operating_hours: (profile.operating_hours || '').trim(),
+      policies: (profile.policies || '').trim(),
+      notes: (profile.notes || '').trim()
+    };
+
+    const hasAnyContent = Object.values(trimmedProfile).some((v) => v.length > 0);
+    if (!hasAnyContent) {
+      setSyncMessage('');
+      setProfileError(t('copilot.emptyProfileError'));
+      return;
+    }
+
+    syncingRef.current = true;
     setSyncing(true);
     setProfileError('');
     setSyncMessage('');
 
     try {
-      await copilotAPI.saveProfile(profile);
+      await copilotAPI.saveProfile(trimmedProfile);
       const syncRes = await copilotAPI.syncKnowledge();
       const chunks = syncRes.data?.data?.chunks_indexed ?? 0;
       setSyncMessage(`${t('copilot.syncSuccess')}: ${chunks} ${t('copilot.chunksSuffix')}`);
     } catch (err) {
       setProfileError(formatCopilotError(err));
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
   };
@@ -259,7 +295,7 @@ function Copilot({ onNavigate }) {
                   className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[90%] md:max-w-[78%] rounded-2xl px-4 py-3 text-sm shadow-sm ${
+                    className={`min-w-0 max-w-[90%] md:max-w-[78%] rounded-2xl px-4 py-3 text-sm shadow-sm ${
                       isUser
                         ? 'bg-blue-600 text-white'
                         : blocked
@@ -267,7 +303,9 @@ function Copilot({ onNavigate }) {
                         : 'bg-white border border-gray-200 text-gray-800'
                     }`}
                   >
-                    <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                    <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
+                      {msg.content}
+                    </p>
 
                     {tel && (
                       <div className="mt-3 pt-2.5 border-t border-gray-100 space-y-2 text-xs text-gray-600">

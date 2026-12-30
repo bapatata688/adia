@@ -207,61 +207,57 @@ function AppContent() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50">
       <header className="bg-gradient-to-r from-blue-600 via-cyan-600 to-blue-500 text-white shadow-xl sticky top-0 z-50">
-        <div className="container mx-auto px-4 py-3 md:py-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center space-x-2 md:space-x-3">
+        <div className="container mx-auto px-3 xl:px-4 py-3">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center space-x-2 min-w-0 shrink">
               <Store className="w-6 h-6 md:w-7 md:h-7 flex-shrink-0" />
-              <div>
-                <h1 className="text-base md:text-xl font-bold truncate max-w-[150px] sm:max-w-none">
-                  {currentUser?.businessName || t('common.myBusiness')}
+              <div className="min-w-0">
+                <h1 className="text-base md:text-lg font-bold truncate max-w-[160px] sm:max-w-[260px] xl:max-w-[165px]">
+                  {currentUser?.businessName || t('common.salesSystem')}
                 </h1>
-                <p className="text-xs opacity-90 hidden sm:block">{t('common.salesSystem')}</p>
+                <p className="text-[11px] opacity-90 hidden sm:block truncate">
+                  {t('common.salesSystem')}
+                </p>
               </div>
             </div>
 
-            {/* Desktop Navigation */}
-            <nav className="hidden lg:flex items-center gap-1.5">
+            {/* Desktop Navigation (>=1280px) */}
+            <nav className="hidden xl:flex items-center gap-1 min-w-0">
               {navItems.map(({ key, label, icon: Icon }) => (
                 <button
                   key={key}
                   onClick={() => navigate(key)}
-                  className={`text-xs xl:text-sm px-2.5 xl:px-3 py-2 rounded-lg transition-all flex items-center space-x-1.5 ${
+                  className={`text-xs px-2 py-1.5 rounded-lg transition-all flex items-center gap-1 whitespace-nowrap shrink-0 ${
                     isActiveView(key)
                       ? 'bg-white bg-opacity-30 font-semibold shadow-sm'
                       : 'bg-white bg-opacity-10 hover:bg-opacity-20'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-3.5 h-3.5 flex-shrink-0" />
                   <span>{label}</span>
                 </button>
               ))}
             </nav>
 
-            {/* Desktop User & Language Controls */}
-            <div className="hidden lg:flex items-center gap-2">
-              {showTrialWarning && (
-                <div className="bg-yellow-500 bg-opacity-20 px-3 py-1 rounded-lg text-xs">
-                  {trialDaysRemaining} {t('nav.trialRemaining')}
-                </div>
-              )}
-
+            {/* Desktop User & Language Controls (>=1280px) */}
+            <div className="hidden xl:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={toggleLang}
                 aria-label={t('nav.toggleLanguage')}
-                className="flex items-center gap-1 bg-white bg-opacity-15 hover:bg-opacity-25 px-2.5 py-2 rounded-lg text-xs font-bold transition-all"
+                className="flex items-center gap-1 bg-white bg-opacity-15 hover:bg-opacity-25 px-2 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0"
               >
-                <Globe className="w-4 h-4" />
+                <Globe className="w-3.5 h-3.5 flex-shrink-0" />
                 <span>{lang === 'es' ? 'ES | EN' : 'EN | ES'}</span>
               </button>
 
               <div className="relative">
                 <button
                   onClick={() => setShowUserMenu(!showUserMenu)}
-                  className="flex items-center gap-2 bg-white bg-opacity-20 hover:bg-opacity-30 px-3 py-2 rounded-lg transition-all"
+                  className="flex items-center gap-1.5 bg-white bg-opacity-20 hover:bg-opacity-30 px-2.5 py-1.5 rounded-lg transition-all whitespace-nowrap"
                 >
-                  <User className="w-5 h-5" />
-                  <span className="text-sm max-w-[110px] truncate">{currentUser?.email}</span>
+                  <User className="w-4 h-4 flex-shrink-0" />
+                  <span className="text-xs max-w-[95px] truncate">{currentUser?.email}</span>
                 </button>
 
                 {showUserMenu && (
@@ -290,13 +286,13 @@ function AppContent() {
               </div>
             </div>
 
-            {/* Mobile Controls */}
-            <div className="flex lg:hidden items-center gap-2">
+            {/* Mobile / Tablet / Compact Laptop Controls (<1280px) */}
+            <div className="flex xl:hidden items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={toggleLang}
                 aria-label={t('nav.toggleLanguage')}
-                className="flex items-center gap-1 bg-white bg-opacity-15 hover:bg-opacity-25 px-2 py-1.5 rounded-lg text-xs font-bold"
+                className="flex items-center gap-1 bg-white bg-opacity-15 hover:bg-opacity-25 px-2 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap"
               >
                 <Globe className="w-3.5 h-3.5" />
                 <span>{lang === 'es' ? 'ES | EN' : 'EN | ES'}</span>
@@ -317,14 +313,14 @@ function AppContent() {
           </div>
 
           {showTrialWarning && (
-            <div className="lg:hidden mt-2 bg-yellow-500 bg-opacity-20 px-3 py-2 rounded-lg text-center text-xs">
+            <div className="mt-2 bg-yellow-500 bg-opacity-20 px-3 py-1.5 rounded-lg text-center text-xs">
               {trialDaysRemaining} {t('nav.trialBanner')}
             </div>
           )}
         </div>
 
         {showMobileMenu && (
-          <div className="lg:hidden bg-blue-700 border-t border-blue-500 animate-slide-down">
+          <div className="xl:hidden bg-blue-700 border-t border-blue-500 animate-slide-down">
             <div className="container mx-auto px-4 py-4 space-y-2">
               {navItems.map(({ key, label, icon: Icon }) => (
                 <button

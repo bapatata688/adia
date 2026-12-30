@@ -13,7 +13,7 @@ const router = express.Router();
 
 const parsePositiveIntId = (rawId) => {
   const parsed = Number(rawId);
-  if (!Number.isInteger(parsed) || parsed <= 0) {
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 2147483647) {
     return null;
   }
   return parsed;
@@ -24,8 +24,11 @@ const isValidPrice = (price) => {
     return false;
   }
   const num = Number(price);
-  return !Number.isNaN(num) && num >= 0;
+  return Number.isFinite(num) && num >= 0 && num <= 99999999.99;
 };
+
+const asBodyObject = (body) =>
+  body && typeof body === 'object' && !Array.isArray(body) ? body : {};
 
 /**
  * GET /api/products/stats/summary
@@ -138,13 +141,20 @@ router.get('/:id', async (req, res) => {
 router.post('/', logAudit('CREATE_PRODUCT'), async (req, res) => {
   const lang = resolveRequestLang(req);
   try {
-    const { name, price, is_small } = req.body;
+    const { name, price, is_small } = asBodyObject(req.body);
     const userId = req.user.id;
 
     if (!name || typeof name !== 'string' || name.trim() === '') {
       return res.status(400).json({
         success: false,
         error: tBackend(lang, 'products.nameRequired')
+      });
+    }
+
+    if (name.trim().length > 150) {
+      return res.status(400).json({
+        success: false,
+        error: tBackend(lang, 'products.nameMaxLength')
       });
     }
 
@@ -205,7 +215,7 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
       });
     }
 
-    const { name, price, is_small } = req.body;
+    const { name, price, is_small } = asBodyObject(req.body);
     const userId = req.user.id;
 
     const existingProduct = await db.query(
@@ -224,6 +234,13 @@ router.put('/:id', logAudit('UPDATE_PRODUCT'), async (req, res) => {
       return res.status(400).json({
         success: false,
         error: tBackend(lang, 'products.nameEmpty')
+      });
+    }
+
+    if (name !== undefined && name.trim().length > 150) {
+      return res.status(400).json({
+        success: false,
+        error: tBackend(lang, 'products.nameMaxLength')
       });
     }
 

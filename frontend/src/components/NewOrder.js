@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { productsAPI, ordersAPI } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import { normalizeDateString } from '../utils/dateUtils';
@@ -76,6 +76,7 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
   const [orderBusinessDay, setOrderBusinessDay] = useState(selectedDate);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+  const submittingRef = useRef(false);
 
   const [newItem, setNewItem] = useState({
     product_id: '',
@@ -178,6 +179,7 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
 
     if (items.length === 0) {
       setError(t('newOrder.emptyItemsErr'));
@@ -189,6 +191,7 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -216,6 +219,7 @@ function NewOrder({ onNavigate, editingOrder, selectedDate }) {
     } catch (err) {
       setError(err.message);
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

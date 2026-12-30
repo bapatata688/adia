@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { productsAPI } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
@@ -22,6 +22,7 @@ function Products({ onNavigate }) {
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [formData, setFormData] = useState({
     name: '',
     price: '',
@@ -54,6 +55,8 @@ function Products({ onNavigate }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
 
@@ -68,6 +71,7 @@ function Products({ onNavigate }) {
     } catch (err) {
       setError(err.message);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

@@ -23,11 +23,28 @@ const getElSalvadorDateString = (date = new Date()) => {
 const normalizeDateValue = (val) => {
   if (!val) return null;
   if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return null;
     return val.toISOString().split('T')[0];
   }
-  const str = String(val);
-  return str.includes('T') ? str.split('T')[0] : str;
+  const str = String(val).trim();
+  if (str.includes('T')) {
+    return str.split('T')[0];
+  }
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    return str.slice(0, 10);
+  }
+  return str;
 };
+
+const asBodyObject = (body) =>
+  body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+
+const orderErrorPayload = (msg, extra = {}) => ({
+  success: false,
+  error: msg,
+  message: msg,
+  ...extra
+});
 
 /**
  * Calculates pricing for all items in an order, applying the 3x$1.00 promo
@@ -82,7 +99,7 @@ const calculateOrderItemsPricing = (itemsWithProducts) => {
 
 const parsePositiveIntId = (rawId) => {
   const parsed = Number(rawId);
-  if (!Number.isInteger(parsed) || parsed <= 0) {
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 2147483647) {
     return null;
   }
   return parsed;
@@ -105,6 +122,9 @@ const validateItemsPayload = (items, lang = 'es') => {
     ) {
       return tBackend(lang, 'orders.itemPositiveQuantity');
     }
+    if (Number(item.quantity) > 1000000) {
+      return tBackend(lang, 'orders.itemQuantityMax');
+    }
   }
 
   return null;
@@ -116,7 +136,7 @@ const parseDeliveryCost = (isDelivery, deliveryCost, lang = 'es') => {
       return { error: tBackend(lang, 'orders.deliveryCostNumber') };
     }
     const parsed = Number(deliveryCost);
-    if (Number.isNaN(parsed) || parsed < 0) {
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 99999999.99) {
       return { error: tBackend(lang, 'orders.deliveryCostNonNegative') };
     }
     return {
@@ -136,10 +156,7 @@ router.get('/', async (req, res, next) => {
     const { date } = req.query;
 
     if (date !== undefined && !isValidDateString(date)) {
-      return res.status(400).json({
-        success: false,
-        message: tBackend(lang, 'orders.invalidDate')
-      });
+      return res.status(400).json(orderErrorPayload(tBackend(lang, 'orders.invalidDate')));
     }
 
     const businessDay = date || getElSalvadorDateString();
@@ -196,10 +213,7 @@ router.get('/:id', async (req, res, next) => {
   try {
     const orderId = parsePositiveIntId(req.params.id);
     if (!orderId) {
-      return res.status(400).json({
-        success: false,
-        message: tBackend(lang, 'orders.invalidId')
-      });
+      return res.status(400).json(orderErrorPayload(tBackend(lang, 'orders.invalidId')));
     }
 
     const userId = req.user.id;
@@ -212,10 +226,7 @@ router.get('/:id', async (req, res, next) => {
     );
 
     if (orderResult.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: tBackend(lang, 'orders.notFound')
-      });
+      return res.status(404).json(orderErrorPayload(tBackend(lang, 'orders.notFound')));
     }
 
     const itemsResult = await db.query(
@@ -256,32 +267,23 @@ router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
 
   try {
     const userId = req.user.id;
-    const { business_day, is_delivery, delivery_cost, items } = req.body;
+    const { business_day, is_delivery, delivery_cost, items } = asBodyObject(req.body);
 
     if (business_day !== undefined && !isValidDateString(business_day)) {
-      return res.status(400).json({
-        success: false,
-        message: tBackend(lang, 'orders.invalidDate')
-      });
+      return res.status(400).json(orderErrorPayload(tBackend(lang, 'orders.invalidDate')));
     }
 
     const businessDay = business_day || getElSalvadorDateString();
 
     const itemsError = validateItemsPayload(items, lang);
     if (itemsError) {
-      return res.status(400).json({
-        success: false,
-        message: itemsError
-      });
+      return res.status(400).json(orderErrorPayload(itemsError));
     }
 
     const isDelivery = Boolean(is_delivery);
     const deliveryParsed = parseDeliveryCost(isDelivery, delivery_cost, lang);
     if (deliveryParsed.error) {
-      return res.status(400).json({
-        success: false,
-        message: deliveryParsed.error
-      });
+      return res.status(400).json(orderErrorPayload(deliveryParsed.error));
     }
 
     await client.query('BEGIN');
@@ -317,10 +319,11 @@ router.post('/', logAudit('CREATE_ORDER'), async (req, res, next) => {
       const product = productMap.get(Number(item.product_id));
       if (!product) {
         await client.query('ROLLBACK');
-        return res.status(404).json({
-          success: false,
-          message: tBackend(lang, 'orders.productNotFoundOrUnauthorized', { productId: item.product_id })
-        });
+        return res.status(404).json(
+          orderErrorPayload(
+            tBackend(lang, 'orders.productNotFoundOrUnauthorized', { productId: item.product_id })
+          )
+        );
       }
       itemsWithProducts.push({
         product_id: Number(item.product_id),
@@ -391,37 +394,25 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
   try {
     const orderId = parsePositiveIntId(req.params.id);
     if (!orderId) {
-      return res.status(400).json({
-        success: false,
-        message: tBackend(lang, 'orders.invalidId')
-      });
+      return res.status(400).json(orderErrorPayload(tBackend(lang, 'orders.invalidId')));
     }
 
     const userId = req.user.id;
-    const { business_day, is_delivery, delivery_cost, items } = req.body;
+    const { business_day, is_delivery, delivery_cost, items } = asBodyObject(req.body);
 
     if (business_day !== undefined && !isValidDateString(business_day)) {
-      return res.status(400).json({
-        success: false,
-        message: tBackend(lang, 'orders.invalidDate')
-      });
+      return res.status(400).json(orderErrorPayload(tBackend(lang, 'orders.invalidDate')));
     }
 
     const itemsError = validateItemsPayload(items, lang);
     if (itemsError) {
-      return res.status(400).json({
-        success: false,
-        message: itemsError
-      });
+      return res.status(400).json(orderErrorPayload(itemsError));
     }
 
     const isDelivery = Boolean(is_delivery);
     const deliveryParsed = parseDeliveryCost(isDelivery, delivery_cost, lang);
     if (deliveryParsed.error) {
-      return res.status(400).json({
-        success: false,
-        message: deliveryParsed.error
-      });
+      return res.status(400).json(orderErrorPayload(deliveryParsed.error));
     }
 
     await client.query('BEGIN');
@@ -433,10 +424,7 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
 
     if (orderCheck.rows.length === 0) {
       await client.query('ROLLBACK');
-      return res.status(404).json({
-        success: false,
-        message: tBackend(lang, 'orders.notFound')
-      });
+      return res.status(404).json(orderErrorPayload(tBackend(lang, 'orders.notFound')));
     }
 
     const resolvedBusinessDay =
@@ -471,10 +459,11 @@ router.put('/:id', logAudit('UPDATE_ORDER'), async (req, res, next) => {
       const product = productMap.get(Number(item.product_id));
       if (!product) {
         await client.query('ROLLBACK');
-        return res.status(404).json({
-          success: false,
-          message: tBackend(lang, 'orders.productNotFoundOrUnauthorized', { productId: item.product_id })
-        });
+        return res.status(404).json(
+          orderErrorPayload(
+            tBackend(lang, 'orders.productNotFoundOrUnauthorized', { productId: item.product_id })
+          )
+        );
       }
       itemsWithProducts.push({
         product_id: Number(item.product_id),
@@ -544,10 +533,7 @@ router.delete('/:id', logAudit('DELETE_ORDER'), async (req, res, next) => {
   try {
     const orderId = parsePositiveIntId(req.params.id);
     if (!orderId) {
-      return res.status(400).json({
-        success: false,
-        message: tBackend(lang, 'orders.invalidId')
-      });
+      return res.status(400).json(orderErrorPayload(tBackend(lang, 'orders.invalidId')));
     }
 
     const result = await db.query(
@@ -556,10 +542,7 @@ router.delete('/:id', logAudit('DELETE_ORDER'), async (req, res, next) => {
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: tBackend(lang, 'orders.notFound')
-      });
+      return res.status(404).json(orderErrorPayload(tBackend(lang, 'orders.notFound')));
     }
 
     res.json({
@@ -573,5 +556,6 @@ router.delete('/:id', logAudit('DELETE_ORDER'), async (req, res, next) => {
 
 router.calculateOrderItemsPricing = calculateOrderItemsPricing;
 router.getElSalvadorDateString = getElSalvadorDateString;
+router.normalizeDateValue = normalizeDateValue;
 
 module.exports = router;
